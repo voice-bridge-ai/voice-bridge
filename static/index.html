@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#00a884">
+  <title>VoiceBridge</title>
+  <link rel="manifest" href="/static/manifest.json">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div id="error-toast" class="toast" hidden></div>
+
+  <!-- 0. BOOT LOADER -->
+  <div id="boot-loader" class="boot-loader">
+    <img src="/static/logo.svg" alt="VoiceBridge" class="boot-logo">
+    <div class="eq-loader" aria-label="Loading">
+      <span></span><span></span><span></span><span></span>
+    </div>
+  </div>
+
+  <!-- 1. AUTH VIEW -->
+  <main id="auth-view" class="auth-wrap" hidden>
+    <div class="auth-backdrop-strip"></div>
+    <section class="auth-card">
+      <div class="auth-brand">
+        <img src="/static/logo.svg" alt="VoiceBridge" class="auth-logo">
+        <p class="auth-subtitle">Real-time voice translation calls</p>
+      </div>
+
+      <div class="seg-tabs">
+        <button id="auth-tab-login" type="button" class="seg-btn active">Sign in</button>
+        <button id="auth-tab-register" type="button" class="seg-btn">Create account</button>
+      </div>
+
+      <div class="field">
+        <label for="auth-username">Username</label>
+        <input id="auth-username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false">
+        <span id="auth-username-hint" class="field-hint" hidden>Unique handle (2-24 chars: letters, numbers, . _ -). Protected by a 7-day change cooldown.</span>
+      </div>
+
+      <div class="field">
+        <label for="auth-pin">Password</label>
+        <div class="password-wrap">
+          <input id="auth-pin" type="password" autocomplete="current-password">
+          <button id="toggle-pw-btn" type="button" class="pw-eye-btn" aria-label="Show password" title="Show password">
+            <svg id="eye-open-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+            <svg id="eye-closed-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display: none">
+              <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.77 21.77 0 0 1 5.06-5.94M9.9 4.24A10.94 10.94 0 0 1 12 4c7 0 11 7 11 7a21.8 21.8 0 0 1-3.17 4.49M1 1l22 22"/>
+            </svg>
+          </button>
+        </div>
+        <div id="pw-strength-box" class="pw-strength" hidden>
+          <div class="pw-bars">
+            <span class="pw-bar"></span>
+            <span class="pw-bar"></span>
+            <span class="pw-bar"></span>
+            <span class="pw-bar"></span>
+          </div>
+          <span id="pw-strength-label" class="pw-label"></span>
+        </div>
+      </div>
+
+      <button id="auth-submit-btn" type="button" class="btn-primary btn-block">Sign in</button>
+    </section>
+  </main>
+
+  <!-- 2. WHATSAPP-STYLE WORKSPACE -->
+  <div id="app-view" class="app-frame" hidden>
+    <div class="app-shell">
+      <!-- LEFT SIDEBAR -->
+      <aside class="sidebar">
+        <div class="side-top-stack">
+          <header class="side-header">
+            <div class="brand-user">
+              <img src="/static/logo.svg" alt="VoiceBridge" class="nav-logo" title="VoiceBridge">
+              <span id="profile-name" class="user-name"></span>
+            </div>
+            <div class="icon-actions">
+              <button id="edit-name-btn" type="button" class="icon-btn" title="Change username" aria-label="Change username">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 20h9"/>
+                  <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>
+                </svg>
+              </button>
+              <button id="settings-toggle-btn" type="button" class="icon-btn" title="Voice &amp; translation settings" aria-label="Settings">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="3"/>
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                </svg>
+              </button>
+              <button id="logout-btn" type="button" class="icon-btn" title="Sign out" aria-label="Sign out">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                  <polyline points="16 17 21 12 16 7"/>
+                  <line x1="21" y1="12" x2="9" y2="12"/>
+                </svg>
+              </button>
+            </div>
+          </header>
+
+          <div class="secure-id-bar">
+            <div class="secure-id-left">
+              <span class="secure-id-label">Secure ID</span>
+              <code id="profile-id" class="secure-id-code" title="Click to copy your Secure ID"></code>
+            </div>
+            <button id="copy-id-btn" type="button" class="copy-chip" title="Copy your unique Secure ID">
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="9" y="9" width="13" height="13" rx="2"/>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+              </svg>
+              <span id="copy-id-label">Copy</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Inline Username Editor with Waiting Period -->
+        <div id="edit-name-bar" class="drawer-box" hidden>
+          <div class="drawer-title">Change Username</div>
+          <p id="username-cooldown-note" class="drawer-note"></p>
+          <div class="input-row">
+            <input id="edit-name-input" type="text" placeholder="New username" autocomplete="off" autocapitalize="none" spellcheck="false">
+            <button id="save-name-btn" type="button" class="btn-primary btn-sm">Save</button>
+            <button id="cancel-name-btn" type="button" class="btn-ghost btn-sm">Cancel</button>
+          </div>
+        </div>
+
+        <!-- Language & Cleanup Settings Drawer -->
+        <div id="settings-drawer" class="drawer-box" hidden>
+          <div class="drawer-title">Voice &amp; Translation</div>
+          <div class="lang-swap-grid">
+            <div class="field">
+              <label for="my-speak-lang">I speak</label>
+              <select id="my-speak-lang"></select>
+            </div>
+            <button id="my-swap-btn" type="button" class="swap-btn" title="Swap languages" aria-label="Swap languages">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 7h14M17 7l-3-3M17 7l-3 3M17 13H3M3 13l3-3M3 13l3 3"/>
+              </svg>
+            </button>
+            <div class="field">
+              <label for="my-listen-lang">I hear</label>
+              <select id="my-listen-lang"></select>
+            </div>
+          </div>
+          <label class="check-row">
+            <input id="smart-cleanup-toggle" type="checkbox" checked>
+            <span>Smart cleanup (remove fillers &amp; noise)</span>
+          </label>
+          <div class="input-row">
+            <select id="drawer-solo-lang"></select>
+            <button id="drawer-solo-btn" type="button" class="btn-secondary btn-sm">Test solo</button>
+          </div>
+          <div id="ai-limits-text" class="limits-pill"></div>
+        </div>
+
+        <!-- Search & Add by Username or Secure ID -->
+        <div class="search-wrap">
+          <div class="search-box">
+            <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"/>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+            <input id="add-contact-input" type="text" placeholder="Search @username or paste Secure ID  [/]" autocomplete="off">
+            <div id="search-spinner" class="eq-loader eq-sm" hidden><span></span><span></span><span></span></div>
+            <button id="search-clear-btn" type="button" class="search-clear" hidden aria-label="Clear search">&times;</button>
+          </div>
+          <div id="search-results" class="search-results" hidden></div>
+        </div>
+
+        <!-- Sidebar Tabs -->
+        <div class="side-tabs side-tabs-3">
+          <button id="side-tab-contacts" type="button" class="side-tab active">Contacts</button>
+          <button id="side-tab-calls" type="button" class="side-tab">Calls</button>
+          <button id="side-tab-requests" type="button" class="side-tab">Requests <span id="requests-badge" class="badge" hidden>0</span></button>
+        </div>
+
+        <div id="contacts-list" class="contact-list"></div>
+        <div id="calls-list" class="contact-list" hidden></div>
+        <div id="requests-list" class="contact-list" hidden></div>
+      </aside>
+
+      <!-- RIGHT MAIN STAGE -->
+      <main class="stage">
+        <!-- Idle -->
+        <div id="stage-idle" class="stage-empty">
+          <div class="idle-card">
+            <img src="/static/logo.svg" alt="VoiceBridge" class="idle-logo">
+            <h2>Ready to connect</h2>
+            <p class="muted">Select an online contact to start a live translated call, or test your microphone solo.</p>
+            <div class="idle-lang-chip">
+              <span id="idle-lang-summary"></span>
+              <button id="idle-open-settings-btn" type="button" class="chip-link">Change</button>
+            </div>
+            <div class="solo-box">
+              <span class="solo-caption">Solo microphone test</span>
+              <div class="solo-pill">
+                <select id="solo-target-lang" aria-label="Solo test target language"></select>
+                <button id="solo-start-btn" type="button" class="btn-primary">Test solo</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Outgoing Ringing -->
+        <div id="stage-outgoing" class="stage-empty" hidden>
+          <div class="ring-card">
+            <div class="ring-waves">
+              <div id="outgoing-avatar" class="avatar avatar-xl pulsing"></div>
+            </div>
+            <h2>Calling <span id="outgoing-name"></span></h2>
+            <p id="outgoing-meta" class="muted"></p>
+            <div class="eq-loader" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+            <button id="cancel-call-btn" type="button" class="btn-danger btn-pill">Cancel call</button>
+          </div>
+        </div>
+
+        <!-- Incoming Ringing -->
+        <div id="stage-incoming" class="stage-empty" hidden>
+          <div class="ring-card">
+            <div class="ring-waves">
+              <div id="incoming-avatar" class="avatar avatar-xl pulsing"></div>
+            </div>
+            <h2><span id="incoming-name"></span> is calling</h2>
+            <p id="incoming-meta" class="muted"></p>
+            <div class="ring-actions">
+              <button id="accept-call-btn" type="button" class="btn-primary btn-pill">Accept</button>
+              <button id="decline-call-btn" type="button" class="btn-danger btn-pill">Decline</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Active Call / Solo -->
+        <div id="stage-call" class="call-view" hidden>
+          <header class="call-topbar">
+            <div class="call-topbar-main">
+              <div class="user-chip">
+                <div id="call-peer-avatar" class="avatar"></div>
+                <div class="user-meta">
+                  <span id="call-peer-name" class="user-name"></span>
+                  <span id="call-peer-meta" class="user-sub"></span>
+                </div>
+              </div>
+              <span id="call-timer" class="timer-pill" hidden>00:00</span>
+            </div>
+            <div class="call-controls">
+              <button id="call-lang-btn" type="button" class="btn-secondary btn-sm" title="Show or hide language controls">Languages</button>
+              <button id="clear-btn" type="button" class="btn-ghost btn-sm">Clear</button>
+              <button id="mute-btn" type="button" class="btn-secondary btn-sm" title="Shortcut: M">Mute</button>
+              <button id="end-call-btn" type="button" class="btn-danger btn-sm">End call</button>
+            </div>
+          </header>
+
+          <!-- In-call Language & Cleanup Bar -->
+          <div id="call-lang-drawer" class="drawer-box call-lang-drawer" hidden>
+            <div class="lang-swap-grid">
+              <div class="field">
+                <label for="call-speak-lang">I speak</label>
+                <select id="call-speak-lang"></select>
+              </div>
+              <button id="call-swap-btn" type="button" class="swap-btn" title="Swap languages" aria-label="Swap languages">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 7h14M17 7l-3-3M17 7l-3 3M17 13H3M3 13l3-3M3 13l3 3"/>
+                </svg>
+              </button>
+              <div class="field">
+                <label for="call-listen-lang">I hear (translated to)</label>
+                <select id="call-listen-lang"></select>
+              </div>
+            </div>
+            <label class="check-row">
+              <input id="call-cleanup-toggle" type="checkbox" checked>
+              <span>Smart cleanup (remove fillers &amp; background noise)</span>
+            </label>
+          </div>
+
+          <div id="turn-status-bar" class="turn-status-bar">Ready. Speak any time.</div>
+
+          <div id="transcript-log" class="chat-feed"></div>
+
+          <footer class="audio-footer">
+            <div class="meter-group">
+              <span class="foot-label">Mic</span>
+              <div class="meter-track">
+                <div id="mic-meter" class="meter-fill"></div>
+              </div>
+            </div>
+            <div class="vol-group">
+              <span class="foot-label">Volume</span>
+              <input id="volume-slider" type="range" min="0" max="100" value="100" class="slider">
+              <span id="volume-value" class="foot-val">100%</span>
+            </div>
+          </footer>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

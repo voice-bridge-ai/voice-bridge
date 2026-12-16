@@ -1,0 +1,178 @@
+"""Tests for cryptographic Secure IDs, single username identity, and username cooldowns."""
+
+import os
+import re
+import sqlite3
+import tempfile
+import time
+import unittest
+from contextlib import closing
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from app import db
+from app.main import app, login_limiter, register_limiter
+
+SECURE_ID_RE = re.compile(r"^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}(-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}){3}$")
+
+
+class TestIdentityAndSecureIDs(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self._orig_db_path = db.DB_PATH
+        self._orig_cooldown = os.environ.get("USERNAME_CHANGE_COOLDOWN_SECONDS")
+        os.environ["USERNAME_CHANGE_COOLDOWN_SECONDS"] = "604800"
+        db.DB_PATH = Path(self._tmp.name) / "test_identity.db"
+        db.init_db()
+        register_limiter._hits.clear()
+        login_limiter._hits.clear()
+
+    def tearDown(self) -> None:
+        if self._orig_cooldown is None:
+            os.environ.pop("USERNAME_CHANGE_COOLDOWN_SECONDS", None)
+        else:
+            os.environ["USERNAME_CHANGE_COOLDOWN_SECONDS"] = self._orig_cooldown
+        db.DB_PATH = self._orig_db_path
+        self._tmp.cleanup()
+
+    def test_secure_id_format_migration_and_privacy(self) -> None:
+        # Simulate an older user row still holding a legacy VB- code and NULL username_changed_at
+        with closing(sqlite3.connect(db.DB_PATH)) as conn:
+            conn.execute(
+                """
+                INSERT INTO users (username, user_code, display_name, pin_hash, speak_lang, listen_lang, created_at)
+                VALUES ('legacy_user', 'VB-123456', 'Old Display', 'hash', 'en', 'en', 1000.0)
+                """
+            )
+            conn.commit()
+
+        db.init_db()
+        migrated = db.get_user("legacy_user")
+        self.assertIsNotNone(migrated)
+        self.assertFalse(migrated["user_code"].startswith("VB-"))
+        self.assertRegex(migrated["user_code"], SECURE_ID_RE)
+        self.assertEqual(migrated["display_name"], "legacy_user")
+
+        client = TestClient(app)
+        r1 = client.post("/api/register", json={"username": "alice", "pin": "password123"})
+        r2 = client.post("/api/register", json={"username": "bob_99", "pin": "password123"})
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r2.status_code, 200)
+
+        alice_data = r1.json()
+        bob_data = r2.json()
+        self.assertRegex(alice_data["user"]["user_code"], SECURE_ID_RE)
+        self.assertRegex(bob_data["user"]["user_code"], SECURE_ID_RE)
+        self.assertNotEqual(alice_data["user"]["user_code"], bob_data["user"]["user_code"])
+
+        alice_headers = {"Authorization": f"Bearer {alice_data['token']}"}
+
+        # Partial substring of Bob's Secure ID must NOT match (prevents ID enumeration)
+        partial_id = bob_data["user"]["user_code"][:4]
+        s_partial = client.get(f"/api/users/search?q={partial_id}", headers=alice_headers)
+        self.assertEqual(s_partial.status_code, 200)
+        self.assertEqual(s_partial.json()["users"], [])
+
+        # Exact normalized ID (even lowercase and without hyphens) resolves Bob cleanly, without leaking user_code
+        compact_id = bob_data["user"]["user_code"].replace("-", "").lower()
+        s_exact = client.get(f"/api/users/search?q={compact_id}", headers=alice_headers)
+        self.assertEqual(s_exact.status_code, 200)
+        found = s_exact.json()["users"]
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["username"], "bob_99")
+        self.assertNotIn("user_code", found[0])
+
+    def test_duplicate_username_blocked_case_insensitive_and_leading_at(self) -> None:
+        client = TestClient(app)
+        r1 = client.post("/api/register", json={"username": "Haram_User", "pin": "password123"})
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r1.json()["user"]["username"], "haram_user")
+
+        for dup in ("haram_user", "HARAM_USER", "@haram_user"):
+            r_dup = client.post("/api/register", json={"username": dup, "pin": "password123"})
+            self.assertEqual(r_dup.status_code, 409)
+
+        # Sign in works seamlessly with or without @ and case differences
+        login_res = client.post("/api/login", json={"username": "@Haram_User", "pin": "password123"})
+        self.assertEqual(login_res.status_code, 200)
+        self.assertEqual(login_res.json()["user"]["username"], "haram_user")
+
+    def test_username_waiting_period_and_atomic_rename(self) -> None:
+        client = TestClient(app)
+        alice_r = client.post("/api/register", json={"username": "alice_one", "pin": "password123"})
+        bob_r = client.post("/api/register", json={"username": "bob_two", "pin": "password123"})
+        self.assertEqual(alice_r.status_code, 200)
+        self.assertEqual(bob_r.status_code, 200)
+
+        alice_token = alice_r.json()["token"]
+        bob_token = bob_r.json()["token"]
+        alice_headers = {"Authorization": f"Bearer {alice_token}"}
+        bob_headers = {"Authorization": f"Bearer {bob_token}"}
+
+        # Newly created user must NOT be able to change username immediately
+        self.assertFalse(alice_r.json()["user"]["can_change_username"])
+        self.assertGreater(alice_r.json()["user"]["username_cooldown_remaining"], 600000)
+        blocked = client.patch("/api/profile", json={"username": "alice_new"}, headers=alice_headers)
+        self.assertEqual(blocked.status_code, 429)
+        self.assertIn("change it again in", blocked.json()["detail"])
+
+        # Add a contact and log a call before renaming so we verify cascade integrity
+        db.add_contact("alice_one", "bob_two")
+        db.add_contact("bob_two", "alice_one")
+        db.log_call("alice_one", "bob_two", "completed")
+        db.check_and_increment_ai_usage("2026-12-16", "alice_one", 100, 3600, 500, add_turns=4, add_audio_seconds=12.5)
+
+        # Fast-forward Alice's username_changed_at past the 7-day cooldown window
+        old_ts = time.time() - (7 * 86400 + 60)
+        with closing(sqlite3.connect(db.DB_PATH)) as conn:
+            conn.execute("UPDATE users SET username_changed_at = ? WHERE username = 'alice_one'", (old_ts,))
+            conn.commit()
+
+        # Cannot rename to an existing user's username
+        conflict = client.patch("/api/profile", json={"username": "@BOB_TWO"}, headers=alice_headers)
+        self.assertEqual(conflict.status_code, 409)
+
+        # Valid unique rename succeeds and issues a fresh bearer token
+        ok = client.patch("/api/profile", json={"username": "alice_renamed"}, headers=alice_headers)
+        self.assertEqual(ok.status_code, 200)
+        ok_data = ok.json()
+        self.assertEqual(ok_data["user"]["username"], "alice_renamed")
+        self.assertEqual(ok_data["user"]["user_code"], alice_r.json()["user"]["user_code"])
+        self.assertFalse(ok_data["user"]["can_change_username"])
+        new_headers = {"Authorization": f"Bearer {ok_data['token']}"}
+
+        # Immediate second rename is blocked again by waiting period
+        blocked_again = client.patch("/api/profile", json={"username": "alice_third"}, headers=new_headers)
+        self.assertEqual(blocked_again.status_code, 429)
+
+        # Contacts, call logs, and AI usage followed the renamed account cleanly
+        bob_contacts = client.get("/api/contacts", headers=bob_headers).json()["contacts"]
+        self.assertEqual([c["username"] for c in bob_contacts], ["alice_renamed"])
+        self.assertNotIn("user_code", bob_contacts[0])
+
+        calls = client.get("/api/calls", headers=new_headers).json()["calls"]
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["caller"], "alice_renamed")
+
+        usage = db.get_ai_usage("2026-12-16", "alice_renamed")
+        self.assertEqual(usage["turns"], 4)
+        self.assertAlmostEqual(usage["audio_seconds"], 12.5, places=1)
+
+    def test_healthz_and_cloud_whisper_disable(self) -> None:
+        client = TestClient(app)
+        res = client.get("/healthz")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json(), {"status": "ok"})
+
+        from app import free_translator
+
+        prev = os.environ.get("DISABLE_LOCAL_WHISPER")
+        try:
+            os.environ["DISABLE_LOCAL_WHISPER"] = "1"
+            self.assertIsNone(free_translator._get_local_whisper())
+        finally:
+            if prev is None:
+                os.environ.pop("DISABLE_LOCAL_WHISPER", None)
+            else:
+                os.environ["DISABLE_LOCAL_WHISPER"] = prev

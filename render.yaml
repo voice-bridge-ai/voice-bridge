@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: voice-bridge
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /healthz
+    envVars:
+      - key: TRANSLATION_PROVIDER
+        value: free
+      - key: DISABLE_LOCAL_WHISPER
+        value: "1"
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: DEEPGRAM_API_KEY
+        sync: false

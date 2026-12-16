@@ -1,0 +1,12 @@
+.venv/
+.git/
+.env
+voice_bridge.db
+.auth_secret
+debug_audio/
+tests/
+__pycache__/
+*.pyc
+*.pyo
+*.log
+*.zip

@@ -1,0 +1,47 @@
+"""Supported language codes and Edge TTS voice mappings."""
+
+SUPPORTED_LANGUAGES = [
+    {"code": "en", "name": "English", "voice": "en-US-JennyNeural"},
+    {"code": "ur", "name": "Urdu", "voice": "ur-PK-UzmaNeural"},
+    {"code": "zh", "name": "Chinese (Mandarin)", "voice": "zh-CN-XiaoxiaoNeural"},
+    {"code": "ar", "name": "Arabic", "voice": "ar-SA-ZariyahNeural"},
+    {"code": "es", "name": "Spanish", "voice": "es-ES-ElviraNeural"},
+    {"code": "fr", "name": "French", "voice": "fr-FR-DeniseNeural"},
+    {"code": "de", "name": "German", "voice": "de-DE-KatjaNeural"},
+    {"code": "hi", "name": "Hindi", "voice": "hi-IN-SwaraNeural"},
+    {"code": "ja", "name": "Japanese", "voice": "ja-JP-NanamiNeural"},
+    {"code": "ko", "name": "Korean", "voice": "ko-KR-SunHiNeural"},
+    {"code": "pt", "name": "Portuguese", "voice": "pt-BR-FranciscaNeural"},
+    {"code": "ru", "name": "Russian", "voice": "ru-RU-SvetlanaNeural"},
+    {"code": "tr", "name": "Turkish", "voice": "tr-TR-EmelNeural"},
+    {"code": "id", "name": "Indonesian", "voice": "id-ID-GadisNeural"},
+    {"code": "it", "name": "Italian", "voice": "it-IT-ElsaNeural"},
+    {"code": "nl", "name": "Dutch", "voice": "nl-NL-ColetteNeural"},
+    {"code": "pl", "name": "Polish", "voice": "pl-PL-ZofiaNeural"},
+    {"code": "vi", "name": "Vietnamese", "voice": "vi-VN-HoaiMyNeural"},
+    {"code": "th", "name": "Thai", "voice": "th-TH-PremwadeeNeural"},
+    {"code": "bn", "name": "Bengali", "voice": "bn-BD-NabanitaNeural"},
+    {"code": "pa", "name": "Punjabi", "voice": "pa-IN-GurpreetNeural"},
+    {"code": "fa", "name": "Persian", "voice": "fa-IR-DilaraNeural"},
+    {"code": "ta", "name": "Tamil", "voice": "ta-IN-PallaviNeural"},
+    {"code": "te", "name": "Telugu", "voice": "te-IN-ShrutiNeural"},
+    {"code": "mr", "name": "Marathi", "voice": "mr-IN-AarohiNeural"},
+    {"code": "gu", "name": "Gujarati", "voice": "gu-IN-DhwaniNeural"},
+    {"code": "uk", "name": "Ukrainian", "voice": "uk-UA-PolinaNeural"},
+    {"code": "ro", "name": "Romanian", "voice": "ro-RO-AlinaNeural"},
+    {"code": "sv", "name": "Swedish", "voice": "sv-SE-SofieNeural"},
+    {"code": "da", "name": "Danish", "voice": "da-DK-ChristelNeural"},
+    {"code": "fi", "name": "Finnish", "voice": "fi-FI-NooraNeural"},
+    {"code": "no", "name": "Norwegian", "voice": "nb-NO-PernilleNeural"},
+    {"code": "el", "name": "Greek", "voice": "el-GR-AthinaNeural"},
+    {"code": "he", "name": "Hebrew", "voice": "he-IL-HilaNeural"},
+    {"code": "cs", "name": "Czech", "voice": "cs-CZ-VlastaNeural"},
+    {"code": "hu", "name": "Hungarian", "voice": "hu-HU-NoemiNeural"},
+    {"code": "ms", "name": "Malay", "voice": "ms-MY-YasminNeural"},
+    {"code": "fil", "name": "Filipino", "voice": "fil-PH-BlessicaNeural"},
+    {"code": "sw", "name": "Swahili", "voice": "sw-KE-ZuriNeural"},
+]
+
+LANGUAGE_CODES = {lang["code"] for lang in SUPPORTED_LANGUAGES}
+LANGUAGE_NAMES = {lang["code"]: lang["name"] for lang in SUPPORTED_LANGUAGES}
+EDGE_TTS_VOICES = {lang["code"]: lang["voice"] for lang in SUPPORTED_LANGUAGES}

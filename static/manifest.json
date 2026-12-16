@@ -1,0 +1,16 @@
+{
+  "name": "VoiceBridge",
+  "short_name": "VoiceBridge",
+  "description": "Real-time bidirectional voice translation for calls",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f0f2f5",
+  "theme_color": "#00a884",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
