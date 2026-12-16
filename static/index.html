@@ -13,7 +13,10 @@
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-  <div id="error-toast" class="toast" hidden></div>
+  <div id="error-toast" class="toast" hidden role="status" aria-live="polite">
+    <span id="toast-msg" class="toast-msg"></span>
+    <button id="toast-close-btn" type="button" class="toast-close" aria-label="Dismiss notification">&times;</button>
+  </div>
 
   <!-- 0. BOOT LOADER -->
   <div id="boot-loader" class="boot-loader">
@@ -168,7 +171,7 @@
               <circle cx="11" cy="11" r="8"/>
               <line x1="21" y1="21" x2="16.65" y2="16.65"/>
             </svg>
-            <input id="add-contact-input" type="text" placeholder="Search @username or paste Secure ID  [/]" autocomplete="off">
+            <input id="add-contact-input" type="text" placeholder="Search @username or Secure ID" autocomplete="off">
             <div id="search-spinner" class="eq-loader eq-sm" hidden><span></span><span></span><span></span></div>
             <button id="search-clear-btn" type="button" class="search-clear" hidden aria-label="Clear search">&times;</button>
           </div>
@@ -271,7 +274,7 @@
                 </svg>
               </button>
               <div class="field">
-                <label for="call-listen-lang">I hear (translated to)</label>
+                <label for="call-listen-lang">I hear</label>
                 <select id="call-listen-lang"></select>
               </div>
             </div>

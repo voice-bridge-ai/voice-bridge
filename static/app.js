@@ -1,4 +1,6 @@
 const errorToast = document.getElementById("error-toast");
+const toastMsg = document.getElementById("toast-msg");
+const toastCloseBtn = document.getElementById("toast-close-btn");
 const bootLoader = document.getElementById("boot-loader");
 
 const authView = document.getElementById("auth-view");
@@ -126,7 +128,7 @@ let toastTimer = null;
 
 function showToast(msg, variant = "error") {
   errorToast.dataset.variant = variant;
-  errorToast.textContent = msg;
+  if (toastMsg) toastMsg.textContent = msg;
   errorToast.hidden = false;
   if (toastTimer) clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
@@ -139,8 +141,16 @@ function showError(msg) {
 }
 
 function clearError() {
-  errorToast.textContent = "";
+  if (toastMsg) toastMsg.textContent = "";
   errorToast.hidden = true;
+  if (toastTimer) {
+    clearTimeout(toastTimer);
+    toastTimer = null;
+  }
+}
+
+if (toastCloseBtn) {
+  toastCloseBtn.addEventListener("click", clearError);
 }
 
 function saveSession() {
@@ -184,6 +194,7 @@ function signOut(message) {
   inSolo = false;
   appView.hidden = true;
   authView.hidden = false;
+  document.body.classList.remove("in-call");
   if (message) showError(message);
 }
 
@@ -222,6 +233,7 @@ function showStage(stage) {
   stageIncoming.hidden = stage !== "incoming";
   stageCall.hidden = stage !== "call";
   appView.classList.toggle("mobile-in-call", stage !== "idle");
+  document.body.classList.toggle("in-call", stage === "call");
 }
 
 function switchAuthTab(mode) {
@@ -371,13 +383,13 @@ function chipLabel(u) {
   const self = u.who === "self";
   switch (u.display) {
     case "listening":
-      return self ? "You're speaking…" : `${u.name} is speaking…`;
+      return "Speaking…";
     case "transcribing":
     case "translating":
       return "Translating…";
     case "playing":
       if (u.passthrough) return "Live audio";
-      return self ? `Playing to ${peerName}` : "Playing…";
+      return "Playing…";
     case "finished":
       if (u.passthrough) return "Live audio";
       return self ? "Delivered" : "Heard";
