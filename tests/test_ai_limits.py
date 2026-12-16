@@ -343,6 +343,78 @@ class TestAIRateLimiting(unittest.TestCase):
 
         asyncio.run(run_gemini_checks())
 
+    def test_gemini_multi_turn_receive_and_auto_provider(self) -> None:
+        from types import SimpleNamespace
+        from app.main import coordinator
+
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "test_gemini_key_value", "TRANSLATION_PROVIDER": "auto"}):
+            prov, key = coordinator._provider_and_key()
+            self.assertEqual(prov, "gemini")
+            self.assertEqual(key, "test_gemini_key_value")
+
+        cfg = LimitConfig(user_rpm=20, user_rph=100, user_rpd=100, global_rpm=50, global_rpd=500, min_turn_interval_ms=0)
+        lim = AILimiter(cfg)
+        events: list[dict] = []
+        audio_chunks: list[bytes] = []
+
+        async def on_audio(b: bytes) -> None:
+            audio_chunks.append(b)
+
+        async def on_event(e: dict) -> None:
+            events.append(e)
+
+        async def noop() -> None:
+            pass
+
+        async def on_err(_: str) -> None:
+            pass
+
+        ts = TranslationSession(
+            api_key="test_key",
+            target_language_code="en",
+            on_audio=on_audio,
+            on_event=on_event,
+            on_interrupted=noop,
+            on_error=on_err,
+            username="multi_u",
+            limiter=lim,
+        )
+        ts._running = True
+
+        turn1 = [
+            SimpleNamespace(go_away=None, server_content=SimpleNamespace(
+                input_transcription=SimpleNamespace(text="Salam"),
+                output_transcription=SimpleNamespace(text="Hello"),
+                model_turn=SimpleNamespace(parts=[SimpleNamespace(inline_data=SimpleNamespace(data=b"\x01\x02"))]),
+                interrupted=False,
+                turn_complete=True,
+            )),
+        ]
+        turn2 = [
+            SimpleNamespace(go_away=None, server_content=SimpleNamespace(
+                input_transcription=SimpleNamespace(text="Shukriya"),
+                output_transcription=SimpleNamespace(text="Thank you"),
+                model_turn=SimpleNamespace(parts=[SimpleNamespace(inline_data=SimpleNamespace(data=b"\x03\x04"))]),
+                interrupted=False,
+                turn_complete=True,
+            )),
+        ]
+        go_away_turn = [
+            SimpleNamespace(go_away=SimpleNamespace(time_left="50s"), server_content=None),
+        ]
+        calls = iter([turn1, turn2, go_away_turn])
+
+        class FakeSession:
+            async def receive(self):
+                for item in next(calls, []):
+                    yield item
+
+        asyncio.run(ts._receive_loop(FakeSession()))
+        self.assertTrue(ts._reconnect_requested)
+        self.assertEqual(audio_chunks, [b"\x01\x02", b"\x03\x04"])
+        done_texts = [e.get("translated") for e in events if e.get("stage") == ev.DONE]
+        self.assertEqual(done_texts, ["Hello", "Thank you"])
+
 
 if __name__ == "__main__":
     unittest.main()

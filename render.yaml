@@ -7,7 +7,7 @@ services:
     healthCheckPath: /healthz
     envVars:
       - key: TRANSLATION_PROVIDER
-        value: free
+        value: auto
       - key: DISABLE_LOCAL_WHISPER
         value: "1"
       - key: AUTH_SECRET

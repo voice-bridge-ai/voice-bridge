@@ -62,6 +62,7 @@ class TranslationSession:
         self._running = False
         self._gate_until = 0.0
         self._streamed_bytes = 0
+        self._reconnect_requested = False
 
         # Current phrase being tracked for the UI.
         self._utt: int | None = None
@@ -220,43 +221,70 @@ class TranslationSession:
         return True
 
     async def _run(self) -> None:
-        if not self._limiter.circuit.is_available("gemini"):
-            rem = int(self._limiter.circuit.cooldown_remaining("gemini")) + 1
-            await self._notify_limited(f"Gemini Live is cooling down after rate limit. Wait {rem}s.")
-            return
+        consecutive_short_failures = 0
+        while self._running:
+            if not self._limiter.circuit.is_available("gemini"):
+                rem = int(self._limiter.circuit.cooldown_remaining("gemini")) + 1
+                await self._notify_limited(f"Gemini Live is cooling down after rate limit. Wait {rem}s.")
+                return
 
-        client = genai.Client(api_key=self.api_key, http_options={"api_version": "v1beta"})
-        config = types.LiveConnectConfig(
-            response_modalities=[types.Modality.AUDIO],
-            translation_config=types.TranslationConfig(
-                target_language_code=self.target_language_code,
-                echo_target_language=True,
-            ),
-            input_audio_transcription=types.AudioTranscriptionConfig(),
-            output_audio_transcription=types.AudioTranscriptionConfig(),
-        )
+            self._reconnect_requested = False
+            connected_at = time.monotonic()
+            client = genai.Client(api_key=self.api_key, http_options={"api_version": "v1beta"})
+            config = types.LiveConnectConfig(
+                response_modalities=[types.Modality.AUDIO],
+                translation_config=types.TranslationConfig(
+                    target_language_code=self.target_language_code,
+                    echo_target_language=True,
+                ),
+                input_audio_transcription=types.AudioTranscriptionConfig(),
+                output_audio_transcription=types.AudioTranscriptionConfig(),
+            )
 
-        try:
-            async with client.aio.live.connect(model=MODEL_ID, config=config) as session:
-                sender = asyncio.create_task(self._send_loop(session))
-                receiver = asyncio.create_task(self._receive_loop(session))
-                idler = asyncio.create_task(self._idle_watch())
-                done, pending = await asyncio.wait({sender, receiver, idler}, return_when=asyncio.FIRST_COMPLETED)
-                for task in pending:
-                    task.cancel()
-                for task in done:
-                    exc = task.exception()
-                    if exc and not isinstance(exc, asyncio.CancelledError):
-                        raise exc
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            logger.exception("Gemini Live Translate session error")
-            msg = str(exc)
-            if "429" in msg or "resource_exhausted" in msg.lower() or "quota" in msg.lower():
-                self._limiter.circuit.mark_rate_limited("gemini")
-            if self._running:
-                await self._on_error(f"Translation session error: {exc}")
+            try:
+                async with client.aio.live.connect(model=MODEL_ID, config=config) as session:
+                    sender = asyncio.create_task(self._send_loop(session))
+                    receiver = asyncio.create_task(self._receive_loop(session))
+                    idler = asyncio.create_task(self._idle_watch())
+                    done, pending = await asyncio.wait({sender, receiver, idler}, return_when=asyncio.FIRST_COMPLETED)
+                    for task in pending:
+                        task.cancel()
+                    for task in done:
+                        exc = task.exception()
+                        if exc and not isinstance(exc, asyncio.CancelledError):
+                            raise exc
+                await self._end_turn(ev.DONE)
+                if not self._running:
+                    return
+                if self._reconnect_requested or (time.monotonic() - connected_at > 10.0):
+                    consecutive_short_failures = 0
+                    await asyncio.sleep(0.25)
+                    continue
+                return
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.exception("Gemini Live Translate session error")
+                msg = str(exc)
+                low = msg.lower()
+                if "429" in msg or "resource_exhausted" in low or "quota" in low:
+                    self._limiter.circuit.mark_rate_limited("gemini")
+                    if self._running:
+                        await self._on_error(f"Gemini rate limit / quota exceeded: {exc}")
+                    return
+
+                elapsed = time.monotonic() - connected_at
+                is_inactivity = "1008" in msg or "aborted" in low or "inactivity" in low or "1001" in msg or "1006" in msg
+                if self._running and elapsed > 15.0 and is_inactivity and consecutive_short_failures < 3:
+                    consecutive_short_failures += 1
+                    await self._end_turn(ev.DONE)
+                    logger.info("Gemini Live connection closed after %.1fs; reconnecting cleanly.", elapsed)
+                    await asyncio.sleep(0.5)
+                    continue
+
+                if self._running:
+                    await self._on_error(f"Translation session error: {exc}")
+                return
 
     async def _idle_watch(self) -> None:
         """Closes the current bubble after a quiet gap, so continuous speech becomes readable sentences."""
@@ -286,38 +314,53 @@ class TranslationSession:
             )
 
     async def _receive_loop(self, session: genai.live.AsyncSession) -> None:
-        async for response in session.receive():
-            if not self._running:
-                break
-            content = response.server_content
-            if not content:
-                continue
-            self._last_activity = time.monotonic()
-
-            if content.input_transcription and content.input_transcription.text:
-                if self._utt is not None and len(self._original) >= TURN_MAX_CHARS:
+        # Wrap receive() in while self._running because google-genai stops each iterator on turn completion.
+        while self._running:
+            got_any = False
+            async for response in session.receive():
+                got_any = True
+                if not self._running:
+                    return
+                if getattr(response, "go_away", None):
+                    logger.info("Gemini Live GoAway received; recycling session.")
+                    self._reconnect_requested = True
                     await self._end_turn(ev.DONE)
-                if await self._begin_turn():
-                    self._original += content.input_transcription.text
-                    self._schedule_roman()
-                    await self._emit(self._stage if self._stage == ev.PLAYING else ev.LISTENING)
+                    return
 
-            if content.model_turn and content.model_turn.parts:
-                for part in content.model_turn.parts:
-                    if part.inline_data and part.inline_data.data:
-                        if await self._begin_turn():
-                            if self._stage != ev.PLAYING:
-                                await self._emit(ev.PLAYING)
-                            await self._on_audio(part.inline_data.data)
+                content = response.server_content
+                if not content:
+                    continue
+                self._last_activity = time.monotonic()
 
-            if content.output_transcription and content.output_transcription.text:
-                if await self._begin_turn():
-                    self._translated += content.output_transcription.text
-                    await self._emit(ev.PLAYING)
+                if content.input_transcription and content.input_transcription.text:
+                    if self._utt is not None and len(self._original) >= TURN_MAX_CHARS:
+                        await self._end_turn(ev.DONE)
+                    if await self._begin_turn():
+                        self._original += content.input_transcription.text
+                        self._schedule_roman()
+                        await self._emit(self._stage if self._stage == ev.PLAYING else ev.LISTENING)
 
-            if content.interrupted is True:
-                await self._on_interrupted()
-                await self._end_turn(ev.DONE)
+                if content.model_turn and content.model_turn.parts:
+                    for part in content.model_turn.parts:
+                        if part.inline_data and part.inline_data.data:
+                            if await self._begin_turn():
+                                if self._stage != ev.PLAYING:
+                                    await self._emit(ev.PLAYING)
+                                await self._on_audio(part.inline_data.data)
+
+                if content.output_transcription and content.output_transcription.text:
+                    if await self._begin_turn():
+                        self._translated += content.output_transcription.text
+                        await self._emit(self._stage if self._stage == ev.PLAYING else ev.TRANSLATING)
+
+                if content.interrupted is True:
+                    await self._on_interrupted()
+                    await self._end_turn(ev.DONE)
+                elif getattr(content, "turn_complete", False):
+                    await self._end_turn(ev.DONE)
+
+            if not got_any:
+                return
 
             if getattr(content, "turn_complete", False):
                 await self._end_turn(ev.DONE)
