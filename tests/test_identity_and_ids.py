@@ -176,3 +176,72 @@ class TestIdentityAndSecureIDs(unittest.TestCase):
                 os.environ.pop("DISABLE_LOCAL_WHISPER", None)
             else:
                 os.environ["DISABLE_LOCAL_WHISPER"] = prev
+
+        head_root = client.head("/")
+        self.assertEqual(head_root.status_code, 200)
+        head_hz = client.head("/healthz")
+        self.assertEqual(head_hz.status_code, 200)
+        fav = client.get("/favicon.ico")
+        self.assertEqual(fav.status_code, 200)
+
+    def test_voice_selection_persistence_config_and_preview(self) -> None:
+        from unittest.mock import AsyncMock, patch
+        from app.languages import DEFAULT_VOICE, resolve_edge_tts_voice
+        from app.translator import TranslationSession
+
+        client = TestClient(app)
+        voices_res = client.get("/api/voices")
+        self.assertEqual(voices_res.status_code, 200)
+        self.assertEqual(voices_res.json()["default_voice"], DEFAULT_VOICE)
+        self.assertGreaterEqual(len(voices_res.json()["voices"]), 10)
+
+        langs_res = client.get("/api/languages")
+        self.assertEqual(langs_res.status_code, 200)
+        self.assertIn("voices", langs_res.json())
+
+        reg = client.post(
+            "/api/register",
+            json={"username": "voice_tester", "pin": "password123"},
+        )
+        self.assertEqual(reg.status_code, 200)
+        self.assertEqual(reg.json()["user"]["voice_name"], DEFAULT_VOICE)
+        token = reg.json()["token"]
+        headers = {"Authorization": f"Bearer {token}"}
+
+        # WebSocket config updates voice_name in Postgres/SQLite and session
+        with client.websocket_connect("/ws") as ws:
+            ws.send_json({"type": "auth", "token": token})
+            self.assertEqual(ws.receive_json()["type"], "auth_ok")
+            ws.receive_json()  # requests_update
+            ws.receive_json()  # contacts_update
+            ws.send_json({"type": "config", "speak_lang": "ur", "listen_lang": "en", "voice_name": "Puck"})
+            prof = client.get("/api/profile", headers=headers).json()["user"]
+            self.assertEqual(prof["voice_name"], "Puck")
+
+        # Voice normalization + Edge TTS male/female resolution
+        self.assertEqual(resolve_edge_tts_voice("en", "Puck"), "en-US-AndrewNeural")
+        self.assertEqual(resolve_edge_tts_voice("en", "Kore"), "en-US-JennyNeural")
+
+        # TranslatorSession binds voice and forces reconnect on voice change
+        async def noop(*_):
+            pass
+
+        ts = TranslationSession(
+            api_key="k",
+            target_language_code="en",
+            on_audio=noop,
+            on_event=noop,
+            on_interrupted=noop,
+            on_error=noop,
+            voice_name="Charon",
+        )
+        self.assertTrue(ts.update_config(target="en", voice="Charon"))
+        self.assertFalse(ts.update_config(target="en", voice="Aoede"))
+
+        # Sound preview endpoint serves audio bytes and rejects unauthenticated requests
+        self.assertEqual(client.get("/api/voice-preview?voice=Puck").status_code, 401)
+        with patch("app.main._synthesize_voice_preview", new=AsyncMock(return_value=(b"RIFFdemoWAVE", "audio/wav"))):
+            prev_res = client.get("/api/voice-preview?voice=Puck", headers=headers)
+            self.assertEqual(prev_res.status_code, 200)
+            self.assertEqual(prev_res.headers["content-type"], "audio/wav")
+            self.assertEqual(prev_res.content, b"RIFFdemoWAVE")

@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -21,7 +21,14 @@ from app import auth, db
 from app import events as ev
 from app.ai_limits import AudioBandwidthLimiter, ai_limiter
 from app.free_translator import FreeTranslationSession, preload_local_whisper
-from app.languages import LANGUAGE_CODES, SUPPORTED_LANGUAGES
+from app.languages import (
+    DEFAULT_VOICE,
+    LANGUAGE_CODES,
+    SUPPORTED_LANGUAGES,
+    VOICE_PRESETS,
+    normalize_voice_name,
+    resolve_edge_tts_voice,
+)
 from app.translator import TranslationSession
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -48,6 +55,8 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 USERNAME_RE = re.compile(r"^[a-z0-9_.-]{2,24}$")
 login_limiter = auth.RateLimiter(limit=6, window=300)
 register_limiter = auth.RateLimiter(limit=10, window=3600)
+preview_limiter = auth.RateLimiter(limit=30, window=60)
+_voice_preview_cache: dict[str, tuple[bytes, str]] = {}
 
 
 def current_user(authorization: str = Header(default="")) -> str:
@@ -70,6 +79,7 @@ class RegisterRequest(BaseModel):
     pin: str
     speak_lang: str = "auto"
     listen_lang: str = "en"
+    voice_name: str = DEFAULT_VOICE
 
 
 class LoginRequest(BaseModel):
@@ -101,6 +111,7 @@ class UserSession:
     websocket: WebSocket
     speak_lang: str
     listen_lang: str
+    voice_name: str = DEFAULT_VOICE
     smart_cleanup: bool = True
     is_muted: bool = False
     active_call_id: str | None = None
@@ -419,9 +430,15 @@ class CallCoordinator:
         await self._send_json(sess.websocket, {"type": "solo_stopped"})
 
     async def reconfigure_user(self, sess: UserSession) -> None:
-        """Applies language/cleanup changes. Live-updates running translators when the
+        """Applies language/cleanup/voice changes. Live-updates running translators when the
         provider allows it, so a settings tweak never drops the phrase being translated."""
-        db.update_user_langs(sess.username, sess.speak_lang, sess.listen_lang)
+        await asyncio.to_thread(
+            db.update_user_langs,
+            sess.username,
+            sess.speak_lang,
+            sess.listen_lang,
+            sess.voice_name,
+        )
         provider, api_key = self._provider_and_key()
 
         if sess.active_call_id:
@@ -431,18 +448,23 @@ class CallCoordinator:
                 other = self.online.get(other_name)
                 if other:
                     # sess speaks -> other hears (other.listen_lang); other speaks -> sess hears.
-                    if not self._live_update(sess, target=other.listen_lang):
+                    if not self._live_update(sess, target=other.listen_lang, voice=sess.voice_name):
                         await self._start_translator(sess, other, other.listen_lang, provider, api_key)
-                    if not self._live_update(other, target=sess.listen_lang, source=other.speak_lang):
+                    if not self._live_update(other, target=sess.listen_lang, source=other.speak_lang, voice=other.voice_name):
                         await self._start_translator(other, sess, sess.listen_lang, provider, api_key)
         elif sess.solo_target_lang:
-            if not self._live_update(sess, target=sess.solo_target_lang):
+            if not self._live_update(sess, target=sess.solo_target_lang, voice=sess.voice_name):
                 await self._start_translator(sess, sess, sess.solo_target_lang, provider, api_key)
 
         await self.broadcast_contacts()
 
     @staticmethod
-    def _live_update(speaker: "UserSession", target: str, source: str | None = None) -> bool:
+    def _live_update(
+        speaker: "UserSession",
+        target: str,
+        source: str | None = None,
+        voice: str | None = None,
+    ) -> bool:
         tr = speaker.translator
         if tr is None:
             return False
@@ -450,6 +472,7 @@ class CallCoordinator:
             target=target,
             source=source if source is not None else speaker.speak_lang,
             cleanup=speaker.smart_cleanup,
+            voice=voice if voice is not None else speaker.voice_name,
         )
 
     async def _start_pair_translators(self, user_a: UserSession, user_b: UserSession) -> None:
@@ -603,6 +626,7 @@ class CallCoordinator:
                 smart_cleanup=speaker.smart_cleanup,
                 username=speaker.username,
                 limiter=ai_limiter,
+                voice_name=speaker.voice_name,
             )
         else:
             translator = TranslationSession(
@@ -614,6 +638,7 @@ class CallCoordinator:
                 on_error=on_error,
                 username=speaker.username,
                 limiter=ai_limiter,
+                voice_name=speaker.voice_name,
             )
         speaker.translator = translator
         translator.start()
@@ -637,18 +662,112 @@ coordinator = CallCoordinator()
 
 
 @app.get("/")
+@app.head("/")
 async def index() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
 
 
-@app.get("/healthz")
+@app.get("/favicon.ico")
+async def favicon() -> FileResponse:
+    return FileResponse(STATIC_DIR / "icon.svg", media_type="image/svg+xml")
+
+
+@app.api_route("/healthz", methods=["GET", "HEAD"])
 async def healthz() -> dict:
     return {"status": "ok"}
 
 
 @app.get("/api/languages")
 async def get_languages() -> dict:
-    return {"languages": SUPPORTED_LANGUAGES}
+    return {"languages": SUPPORTED_LANGUAGES, "voices": VOICE_PRESETS, "default_voice": DEFAULT_VOICE}
+
+
+@app.get("/api/voices")
+async def get_voices() -> dict:
+    return {"voices": VOICE_PRESETS, "default_voice": DEFAULT_VOICE}
+
+
+async def _synthesize_voice_preview(voice_id: str) -> tuple[bytes, str]:
+    cached = _voice_preview_cache.get(voice_id)
+    if cached:
+        return cached
+
+    sample_text = (
+        "Hi there! When you speak in your language, VoiceBridge translates your speech live in this voice."
+        if voice_id != "auto"
+        else "Adaptive mode matches your voice tone dynamically during live calls."
+    )
+    tts_voice = DEFAULT_VOICE if voice_id == "auto" else voice_id
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    audio_bytes = b""
+    media_type = "audio/wav"
+
+    if gemini_key and gemini_key != "your_api_key_here":
+        def _run_gemini_tts() -> bytes:
+            import base64
+            from google import genai
+
+            client = genai.Client(api_key=gemini_key, http_options={"api_version": "v1beta"})
+            inter = client.interactions.create(
+                model=os.getenv("GEMINI_PREVIEW_TTS_MODEL", "gemini-3.8-flash-tts"),
+                input=[
+                    {
+                        "type": "user_input",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": sample_text,
+                                "annotations": [{"type": "speech_metadata", "style": "natural, clear conversational tone"}],
+                            }
+                        ],
+                    }
+                ],
+                response_format={"type": "audio"},
+                generation_config={"speech_config": [{"voice": tts_voice}]},
+            )
+            out_audio = getattr(inter, "output_audio", None)
+            raw_b64 = getattr(out_audio, "data", "") if out_audio else ""
+            return base64.b64decode(raw_b64) if raw_b64 else b""
+
+        try:
+            audio_bytes = await asyncio.to_thread(_run_gemini_tts)
+        except Exception as exc:
+            logger.warning("Gemini voice preview failed for %s (%s); using Edge TTS fallback.", tts_voice, exc)
+
+    if not audio_bytes:
+        import edge_tts
+
+        edge_voice = resolve_edge_tts_voice("en", tts_voice)
+        communicate = edge_tts.Communicate(sample_text, edge_voice, rate="+4%")
+        chunks: list[bytes] = []
+        async for item in communicate.stream():
+            if item["type"] == "audio":
+                chunks.append(item["data"])
+        audio_bytes = b"".join(chunks)
+        media_type = "audio/mpeg"
+
+    if audio_bytes:
+        if len(_voice_preview_cache) >= 24:
+            _voice_preview_cache.pop(next(iter(_voice_preview_cache)), None)
+        _voice_preview_cache[voice_id] = (audio_bytes, media_type)
+    return audio_bytes, media_type
+
+
+@app.get("/api/voice-preview")
+async def voice_preview(voice: str = DEFAULT_VOICE, me: str = Depends(current_user)) -> Response:
+    if preview_limiter.blocked(me):
+        raise HTTPException(429, "Too many voice preview requests. Wait a moment.")
+    voice_id = normalize_voice_name(voice)
+    if voice_id not in _voice_preview_cache:
+        preview_limiter.hit(me)
+    audio_bytes, media_type = await _synthesize_voice_preview(voice_id)
+    if not audio_bytes:
+        raise HTTPException(502, "Could not generate voice preview.")
+    return Response(
+        content=audio_bytes,
+        media_type=media_type,
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 @app.post("/api/register")
@@ -663,8 +782,9 @@ def register(req: RegisterRequest, request: Request) -> dict:
         raise HTTPException(400, "Password must be at least 8 characters.")
     speak = req.speak_lang if (req.speak_lang == "auto" or req.speak_lang in LANGUAGE_CODES) else "en"
     listen = req.listen_lang if req.listen_lang in LANGUAGE_CODES else "en"
+    voice = normalize_voice_name(req.voice_name)
     register_limiter.hit(ip)
-    user = db.create_user(uname, uname, req.pin.strip(), speak, listen)
+    user = db.create_user(uname, uname, req.pin.strip(), speak, listen, voice_name=voice)
     if not user:
         raise HTTPException(409, f"Username '@{uname}' is already taken.")
     return {"user": user, "token": auth.issue_token(user["username"])}
@@ -686,7 +806,7 @@ def login(req: LoginRequest, request: Request) -> dict:
 
 @app.get("/api/contacts")
 async def get_contacts(me: str = Depends(current_user)) -> dict:
-    return {"contacts": coordinator.build_contacts_payload(me)}
+    return {"contacts": await asyncio.to_thread(coordinator.build_contacts_payload, me)}
 
 
 @app.post("/api/contacts")
@@ -749,7 +869,7 @@ async def cancel_contact_request(request_id: int, me: str = Depends(current_user
 
 @app.get("/api/profile")
 async def get_profile(me: str = Depends(current_user)) -> dict:
-    user = db.get_user(me)
+    user = await asyncio.to_thread(db.get_user, me)
     if not user:
         raise HTTPException(404, "User not found.")
     return {"user": user}
@@ -780,12 +900,12 @@ async def update_profile(req: UpdateProfileRequest, me: str = Depends(current_us
 
 @app.get("/api/calls")
 async def get_calls(me: str = Depends(current_user)) -> dict:
-    return {"calls": db.get_call_logs(me)}
+    return {"calls": await asyncio.to_thread(db.get_call_logs, me)}
 
 
 @app.get("/api/ai-limits")
 async def get_ai_limits(me: str = Depends(current_user)) -> dict:
-    return ai_limiter.get_status(me)
+    return await asyncio.to_thread(ai_limiter.get_status, me)
 
 
 async def _authenticate_socket(websocket: WebSocket) -> dict | None:
@@ -816,6 +936,7 @@ async def user_websocket(websocket: WebSocket) -> None:
         websocket=websocket,
         speak_lang=user["speak_lang"],
         listen_lang=user["listen_lang"],
+        voice_name=user.get("voice_name", DEFAULT_VOICE),
     )
     await websocket.send_text(json.dumps({"type": "auth_ok"}))
     await coordinator.connect_user(session)
@@ -871,6 +992,8 @@ async def user_websocket(websocket: WebSocket) -> None:
                     new_speak = data.get("speak_lang", session.speak_lang)
                     new_listen = data.get("listen_lang", session.listen_lang)
                     new_cleanup = data.get("smart_cleanup", session.smart_cleanup)
+                    has_voice = "voice_name" in data and data.get("voice_name") is not None
+                    new_voice = normalize_voice_name(str(data.get("voice_name"))) if has_voice else session.voice_name
                     changed = False
                     if (new_speak == "auto" or new_speak in LANGUAGE_CODES) and new_speak != session.speak_lang:
                         session.speak_lang = new_speak
@@ -880,6 +1003,9 @@ async def user_websocket(websocket: WebSocket) -> None:
                         changed = True
                     if isinstance(new_cleanup, bool) and new_cleanup != session.smart_cleanup:
                         session.smart_cleanup = new_cleanup
+                        changed = True
+                    if new_voice != session.voice_name:
+                        session.voice_name = new_voice
                         changed = True
                     if changed:
                         await coordinator.reconfigure_user(session)

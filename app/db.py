@@ -3,6 +3,7 @@
 import hashlib
 import math
 import os
+import queue
 import re
 import secrets
 import sqlite3
@@ -11,7 +12,12 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from app.languages import DEFAULT_VOICE, normalize_voice_name
+
 DB_PATH = Path(__file__).resolve().parent.parent / "voice_bridge.db"
+
+_PG_POOL: queue.LifoQueue[Any] = queue.LifoQueue(maxsize=6)
+_PG_POOL_URL: str = ""
 
 
 def _database_url() -> str:
@@ -23,24 +29,93 @@ def is_postgres() -> bool:
     return url.startswith("postgres://") or url.startswith("postgresql://")
 
 
+def _drain_pg_pool() -> None:
+    while True:
+        try:
+            conn = _PG_POOL.get_nowait()
+        except queue.Empty:
+            return
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def _borrow_pg_conn(url: str):
+    import psycopg
+    from psycopg.rows import dict_row
+
+    global _PG_POOL_URL
+    if _PG_POOL_URL != url:
+        _drain_pg_pool()
+        _PG_POOL_URL = url
+
+    while True:
+        try:
+            conn = _PG_POOL.get_nowait()
+        except queue.Empty:
+            break
+        try:
+            if not conn.closed:
+                conn.rollback()
+                conn.execute("SELECT 1")
+                return conn
+        except Exception:
+            pass
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+    return psycopg.connect(
+        url,
+        row_factory=dict_row,
+        connect_timeout=10,
+        prepare_threshold=None,
+        keepalives=1,
+        keepalives_idle=30,
+        keepalives_interval=10,
+        keepalives_count=3,
+    )
+
+
+def _return_pg_conn(conn: Any, healthy: bool) -> None:
+    if not healthy or getattr(conn, "closed", True):
+        try:
+            conn.close()
+        except Exception:
+            pass
+        return
+    try:
+        conn.rollback()
+        _PG_POOL.put_nowait(conn)
+    except Exception:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
 @contextmanager
 def _get_conn():
     if is_postgres():
-        import psycopg
-        from psycopg.rows import dict_row
-
         url = _database_url()
         if url.startswith("postgres://"):
             url = "postgresql://" + url[len("postgres://"):]
-        conn = psycopg.connect(url, row_factory=dict_row, connect_timeout=10, prepare_threshold=None)
+        conn = _borrow_pg_conn(url)
+        healthy = True
         try:
             yield conn, True
             conn.commit()
         except Exception:
-            conn.rollback()
+            healthy = False
+            try:
+                conn.rollback()
+            except Exception:
+                pass
             raise
         finally:
-            conn.close()
+            _return_pg_conn(conn, healthy)
     else:
         conn = sqlite3.connect(DB_PATH)
         conn.row_factory = sqlite3.Row
@@ -109,6 +184,7 @@ def _serialize_user(row: Any, now: float | None = None) -> dict[str, Any]:
         "display_name": row["username"],
         "speak_lang": row["speak_lang"],
         "listen_lang": row["listen_lang"],
+        "voice_name": normalize_voice_name(row["voice_name"] if "voice_name" in row.keys() else DEFAULT_VOICE),
         "username_changed_at": changed_at,
         "username_cooldown_seconds": cooldown,
         "username_cooldown_remaining": remaining,
@@ -118,6 +194,22 @@ def _serialize_user(row: Any, now: float | None = None) -> dict[str, Any]:
 
 
 def init_db() -> None:
+    last_err: Exception | None = None
+    for attempt in range(2):
+        try:
+            _init_db_once()
+            return
+        except Exception as exc:
+            last_err = exc
+            if is_postgres() and attempt == 0:
+                time.sleep(0.5)
+                continue
+            raise
+    if last_err:
+        raise last_err
+
+
+def _init_db_once() -> None:
     with _get_conn() as (conn, pg):
         if pg:
             conn.execute(
@@ -129,6 +221,7 @@ def init_db() -> None:
                     pin_hash TEXT NOT NULL,
                     speak_lang TEXT NOT NULL DEFAULT 'auto',
                     listen_lang TEXT NOT NULL DEFAULT 'en',
+                    voice_name TEXT NOT NULL DEFAULT 'Kore',
                     created_at DOUBLE PRECISION NOT NULL,
                     username_changed_at DOUBLE PRECISION
                 );
@@ -180,7 +273,9 @@ def init_db() -> None:
                 """
             )
             conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS username_changed_at DOUBLE PRECISION")
+            conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS voice_name TEXT NOT NULL DEFAULT 'Kore'")
             conn.execute("UPDATE users SET username_changed_at = created_at WHERE username_changed_at IS NULL")
+            conn.execute("UPDATE users SET voice_name = 'Kore' WHERE voice_name IS NULL OR voice_name = ''")
             existing_codes = conn.execute("SELECT username, user_code FROM users").fetchall()
             for row in existing_codes:
                 cur_code = row["user_code"] or ""
@@ -199,6 +294,7 @@ def init_db() -> None:
                     pin_hash TEXT NOT NULL,
                     speak_lang TEXT NOT NULL DEFAULT 'auto',
                     listen_lang TEXT NOT NULL DEFAULT 'en',
+                    voice_name TEXT NOT NULL DEFAULT 'Kore',
                     created_at REAL NOT NULL,
                     username_changed_at REAL
                 );
@@ -243,7 +339,10 @@ def init_db() -> None:
                 conn.execute("ALTER TABLE users ADD COLUMN user_code TEXT")
             if "username_changed_at" not in cols:
                 conn.execute("ALTER TABLE users ADD COLUMN username_changed_at REAL")
+            if "voice_name" not in cols:
+                conn.execute("ALTER TABLE users ADD COLUMN voice_name TEXT NOT NULL DEFAULT 'Kore'")
             conn.execute("UPDATE users SET username_changed_at = created_at WHERE username_changed_at IS NULL")
+            conn.execute("UPDATE users SET voice_name = 'Kore' WHERE voice_name IS NULL OR voice_name = ''")
             existing_codes = conn.execute("SELECT username, user_code FROM users").fetchall()
             for row in existing_codes:
                 cur_code = row["user_code"] or ""
@@ -284,10 +383,12 @@ def create_user(
     pin: str,
     speak_lang: str,
     listen_lang: str,
+    voice_name: str = DEFAULT_VOICE,
 ) -> dict | None:
     uname = username.strip().lower().lstrip("@")
     if not uname:
         return None
+    vname = normalize_voice_name(voice_name)
     now = time.time()
     with _get_conn() as (conn, pg):
         if not pg:
@@ -303,12 +404,12 @@ def create_user(
         conn.execute(
             _q(
                 """
-                INSERT INTO users (username, user_code, display_name, pin_hash, speak_lang, listen_lang, created_at, username_changed_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO users (username, user_code, display_name, pin_hash, speak_lang, listen_lang, voice_name, created_at, username_changed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 pg,
             ),
-            (uname, user_code, uname, _hash_pin(pin), speak_lang, listen_lang, now, now),
+            (uname, user_code, uname, _hash_pin(pin), speak_lang, listen_lang, vname, now, now),
         )
     return get_user(uname)
 
@@ -328,7 +429,7 @@ def get_user(username: str) -> dict | None:
         row = conn.execute(
             _q(
                 """
-                SELECT username, user_code, display_name, speak_lang, listen_lang, created_at, username_changed_at
+                SELECT username, user_code, display_name, speak_lang, listen_lang, voice_name, created_at, username_changed_at
                 FROM users WHERE LOWER(username) = ?
                 """,
                 pg,
@@ -338,13 +439,24 @@ def get_user(username: str) -> dict | None:
         return _serialize_user(row) if row else None
 
 
-def update_user_langs(username: str, speak_lang: str, listen_lang: str) -> None:
+def update_user_langs(
+    username: str,
+    speak_lang: str,
+    listen_lang: str,
+    voice_name: str | None = None,
+) -> None:
     uname = username.strip().lower()
     with _get_conn() as (conn, pg):
-        conn.execute(
-            _q("UPDATE users SET speak_lang = ?, listen_lang = ? WHERE username = ?", pg),
-            (speak_lang, listen_lang, uname),
-        )
+        if voice_name is not None:
+            conn.execute(
+                _q("UPDATE users SET speak_lang = ?, listen_lang = ?, voice_name = ? WHERE username = ?", pg),
+                (speak_lang, listen_lang, normalize_voice_name(voice_name), uname),
+            )
+        else:
+            conn.execute(
+                _q("UPDATE users SET speak_lang = ?, listen_lang = ? WHERE username = ?", pg),
+                (speak_lang, listen_lang, uname),
+            )
 
 
 def change_username(

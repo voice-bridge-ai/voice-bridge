@@ -31,23 +31,31 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
   }
 
   process(inputs) {
-    const channel = inputs[0] && inputs[0][0];
-    if (!channel) return true;
+    const input = inputs[0];
+    if (!input || input.length === 0 || !input[0]) return true;
+    const chCount = input.length;
+    const len = input[0].length;
 
-    if (this.ratio <= 1.0001) {
-      for (let i = 0; i < channel.length; i++) this.push(channel[i]);
-      return true;
-    }
-
-    for (let i = 0; i < channel.length; i++) {
-      this.acc += channel[i];
-      this.accN += 1;
-      this.phase += 1;
-      if (this.phase >= this.ratio) {
-        this.phase -= this.ratio;
-        this.push(this.acc / this.accN);
-        this.acc = 0;
-        this.accN = 0;
+    for (let i = 0; i < len; i++) {
+      let sample = input[0][i];
+      if (chCount > 1) {
+        for (let ch = 1; ch < chCount; ch++) {
+          sample += input[ch][i] || 0;
+        }
+        sample /= chCount;
+      }
+      if (this.ratio <= 1.0001) {
+        this.push(sample);
+      } else {
+        this.acc += sample;
+        this.accN += 1;
+        this.phase += 1;
+        if (this.phase >= this.ratio) {
+          this.phase -= this.ratio;
+          this.push(this.acc / this.accN);
+          this.acc = 0;
+          this.accN = 0;
+        }
       }
     }
     return true;

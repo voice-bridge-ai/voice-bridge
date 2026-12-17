@@ -35,7 +35,7 @@ from dotenv import load_dotenv
 
 from app import events as ev
 from app.ai_limits import AILimiter, ai_limiter, parse_retry_after
-from app.languages import EDGE_TTS_VOICES, LANGUAGE_NAMES
+from app.languages import DEFAULT_VOICE, EDGE_TTS_VOICES, LANGUAGE_NAMES, normalize_voice_name, resolve_edge_tts_voice
 
 logger = logging.getLogger(__name__)
 
@@ -385,10 +385,12 @@ class FreeTranslationSession:
         smart_cleanup: bool = True,
         username: str = "anonymous",
         limiter: AILimiter | None = None,
+        voice_name: str = DEFAULT_VOICE,
     ) -> None:
         self.source_language_code = source_language_code
         self.target_language_code = target_language_code
         self.smart_cleanup = smart_cleanup
+        self.voice_name = normalize_voice_name(voice_name)
         self.username = username
         self._limiter = limiter or ai_limiter
         self._on_audio = on_audio
@@ -438,6 +440,7 @@ class FreeTranslationSession:
         target: str | None = None,
         source: str | None = None,
         cleanup: bool | None = None,
+        voice: str | None = None,
     ) -> bool:
         """Applies settings live without dropping in-flight phrases. Always succeeds."""
         if target is not None:
@@ -447,6 +450,8 @@ class FreeTranslationSession:
             self._ensure_dg()
         if cleanup is not None:
             self.smart_cleanup = cleanup
+        if voice is not None:
+            self.voice_name = normalize_voice_name(voice)
         return True
 
     async def close(self) -> None:
@@ -750,7 +755,7 @@ class FreeTranslationSession:
                 return
             t_tr = time.monotonic()
 
-            tts_tasks = [asyncio.create_task(self._synthesize(s, target)) for s in _split_sentences(translated)]
+            tts_tasks = [asyncio.create_task(self._synthesize(s, target, self.voice_name)) for s in _split_sentences(translated)]
 
             if prev is not None:
                 await asyncio.shield(prev)  # keep speaking order
@@ -1035,8 +1040,8 @@ class FreeTranslationSession:
     # ---- text to speech -------------------------------------------------------------------
 
     @staticmethod
-    async def _synthesize(text: str, target_code: str) -> bytes:
-        voice = EDGE_TTS_VOICES.get(target_code, "en-US-JennyNeural")
+    async def _synthesize(text: str, target_code: str, voice_name: str = DEFAULT_VOICE) -> bytes:
+        voice = resolve_edge_tts_voice(target_code, voice_name)
         rate = os.getenv("TTS_RATE", "+8%").strip() or "+0%"
 
         mp3_bytes = b""

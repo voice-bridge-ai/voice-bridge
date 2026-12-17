@@ -1398,8 +1398,59 @@ select {
   align-items: end;
 }
 
-.lang-swap-grid .field {
+.lang-swap-grid .field,
+.call-audio-grid .field {
   min-width: 0;
+}
+
+.call-audio-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: end;
+}
+
+.select-action-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.select-action-row select {
+  flex: 1;
+  min-width: 0;
+}
+
+.select-action-row button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.mic-check-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 6px 8px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.mic-check-note {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.mic-check-note.ok {
+  color: var(--wa-green-dark);
+  font-weight: 600;
+}
+
+.mic-check-note.warn {
+  color: var(--working);
+  font-weight: 600;
 }
 
 .swap-btn {
@@ -2614,6 +2665,11 @@ button.is-loading::before {
   }
 
   .lang-swap-grid {
+    gap: 6px;
+  }
+
+  .call-audio-grid {
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
   }
 

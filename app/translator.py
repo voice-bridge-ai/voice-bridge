@@ -13,6 +13,7 @@ from google.genai import types
 
 from app import events as ev
 from app.ai_limits import AILimiter, ai_limiter, parse_retry_after
+from app.languages import DEFAULT_VOICE, normalize_voice_name
 
 logger = logging.getLogger(__name__)
 
@@ -46,10 +47,12 @@ class TranslationSession:
         on_error: Callable[[str], Awaitable[None]],
         username: str = "anonymous",
         limiter: AILimiter | None = None,
+        voice_name: str = DEFAULT_VOICE,
         **_ignored,
     ) -> None:
         self.api_key = api_key
         self.target_language_code = target_language_code
+        self.voice_name = normalize_voice_name(voice_name)
         self.username = username
         self._limiter = limiter or ai_limiter
         self._on_audio = on_audio
@@ -94,9 +97,14 @@ class TranslationSession:
         target: str | None = None,
         source: str | None = None,
         cleanup: bool | None = None,
+        voice: str | None = None,
     ) -> bool:
-        """Gemini binds the target language at connect time: a change needs a restart."""
-        return target is None or target == self.target_language_code
+        """Gemini binds the target language and voice at connect time: a change needs a restart."""
+        if target is not None and target != self.target_language_code:
+            return False
+        if voice is not None and normalize_voice_name(voice) != self.voice_name:
+            return False
+        return True
 
     async def close(self) -> None:
         if not self._running:
@@ -231,12 +239,20 @@ class TranslationSession:
             self._reconnect_requested = False
             connected_at = time.monotonic()
             client = genai.Client(api_key=self.api_key, http_options={"api_version": "v1beta"})
+            speech_config = None
+            if self.voice_name and self.voice_name.lower() != "auto":
+                speech_config = types.SpeechConfig(
+                    voice_config=types.VoiceConfig(
+                        prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=self.voice_name)
+                    )
+                )
             config = types.LiveConnectConfig(
                 response_modalities=[types.Modality.AUDIO],
                 translation_config=types.TranslationConfig(
                     target_language_code=self.target_language_code,
                     echo_target_language=True,
                 ),
+                speech_config=speech_config,
                 input_audio_transcription=types.AudioTranscriptionConfig(),
                 output_audio_transcription=types.AudioTranscriptionConfig(),
             )

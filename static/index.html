@@ -424,6 +424,24 @@
               <span class="switch-track"></span>
             </span>
           </label>
+          <div class="field">
+            <label for="my-voice-select">Translated voice</label>
+            <div class="select-action-row">
+              <select id="my-voice-select"></select>
+              <button id="my-voice-preview-btn" type="button" class="btn-secondary btn-sm" title="Listen to selected voice">Preview</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="mic-select">Microphone</label>
+            <div class="select-action-row">
+              <select id="mic-select"></select>
+              <button id="mic-test-btn" type="button" class="btn-secondary btn-sm" title="Test microphone input level">Test mic</button>
+            </div>
+            <div id="mic-test-wrap" class="mic-check-wrap" hidden>
+              <div class="meter-track"><div id="mic-test-meter" class="meter-fill"></div></div>
+              <span id="mic-test-status" class="mic-check-note">Speak to test your microphone</span>
+            </div>
+          </div>
           <div class="drawer-divider"></div>
           <div class="drawer-subtitle">Voice Practice</div>
           <div class="input-row">
@@ -610,6 +628,19 @@
               <div class="field">
                 <label for="call-listen-lang">I hear</label>
                 <select id="call-listen-lang"></select>
+              </div>
+            </div>
+            <div class="call-audio-grid">
+              <div class="field">
+                <label for="call-voice-select">Translated voice</label>
+                <div class="select-action-row">
+                  <select id="call-voice-select"></select>
+                  <button id="call-voice-preview-btn" type="button" class="btn-secondary btn-sm">Preview</button>
+                </div>
+              </div>
+              <div class="field">
+                <label for="call-mic-select">Microphone</label>
+                <select id="call-mic-select"></select>
               </div>
             </div>
             <label class="switch-row">

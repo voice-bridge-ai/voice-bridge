@@ -120,6 +120,30 @@ const demoSrcSub = document.getElementById("demo-src-sub");
 const demoDstLabel = document.getElementById("demo-dst-label");
 const demoDstText = document.getElementById("demo-dst-text");
 const demoDstSub = document.getElementById("demo-dst-sub");
+const myVoiceSelect = document.getElementById("my-voice-select");
+const myVoicePreviewBtn = document.getElementById("my-voice-preview-btn");
+const micSelect = document.getElementById("mic-select");
+const micTestBtn = document.getElementById("mic-test-btn");
+const micTestWrap = document.getElementById("mic-test-wrap");
+const micTestMeter = document.getElementById("mic-test-meter");
+const micTestStatus = document.getElementById("mic-test-status");
+const callVoiceSelect = document.getElementById("call-voice-select");
+const callVoicePreviewBtn = document.getElementById("call-voice-preview-btn");
+const callMicSelect = document.getElementById("call-mic-select");
+
+const MIC_STORAGE_KEY = "vb_mic_device";
+let selectedMicId = (() => {
+  try { return localStorage.getItem(MIC_STORAGE_KEY) || ""; } catch (_) { return ""; }
+})();
+let defaultVoiceName = "Kore";
+let previewAudio = null;
+let previewUrl = null;
+let previewActiveBtn = null;
+let micTestStream = null;
+let micTestCtx = null;
+let micTestRaf = 0;
+let micWatchdogTimer = 0;
+let micFramesSeen = 0;
 
 let landingLanguages = [];
 let showAllLandingLangs = false;
@@ -397,6 +421,8 @@ function signOut(message) {
   }
   stopRingtone();
   stopCallTimer();
+  stopMicTest();
+  stopVoicePreview();
   stopMicCapture();
   resetTurns();
   activeCallId = null;
@@ -881,47 +907,258 @@ function playPcm24k(arrayBuffer) {
   };
 }
 
-async function startMicCapture() {
-  if (captureCtx) return;
-  mediaStream = await navigator.mediaDevices.getUserMedia({
-    audio: {
-      // ?rawmic=1 turns off the browser's processing (useful with headphones: its noise
-      // suppression can distort speech and hurt recognition). Compare both on your mic.
-      echoCancellation: !RAW_MIC,
-      noiseSuppression: !RAW_MIC,
-      autoGainControl: !RAW_MIC,
-      voiceIsolation: true, // Chrome/Edge: isolate the near speaker where the device supports it
-    },
-  });
-
-  // Prefer a native 16 kHz context (browser resamples with a proper filter); fall back
-  // to the device rate, where the worklet downsamples with averaging.
-  let micSource;
-  try {
-    captureCtx = new AudioContext({ sampleRate: 16000, latencyHint: "interactive" });
-    micSource = captureCtx.createMediaStreamSource(mediaStream);
-  } catch (_) {
-    if (captureCtx) captureCtx.close();
-    captureCtx = new AudioContext({ latencyHint: "interactive" });
-    micSource = captureCtx.createMediaStreamSource(mediaStream);
+function stopVoicePreview() {
+  if (previewAudio) {
+    try { previewAudio.pause(); } catch (_) {}
+    previewAudio = null;
   }
-  await captureCtx.audioWorklet.addModule("/static/pcm-processor.js");
+  if (previewUrl) {
+    URL.revokeObjectURL(previewUrl);
+    previewUrl = null;
+  }
+  if (previewActiveBtn) {
+    previewActiveBtn.classList.remove("is-loading");
+    previewActiveBtn.disabled = false;
+    previewActiveBtn.textContent = "Preview";
+    previewActiveBtn = null;
+  }
+}
 
-  playbackCtx = new AudioContext({ sampleRate: 24000, latencyHint: "interactive" });
-  gainNode = playbackCtx.createGain();
-  gainNode.gain.value = Number(volumeSlider.value) / 100;
-  speakerAnalyser = playbackCtx.createAnalyser();
-  speakerAnalyser.fftSize = 64;
-  speakerFreqBuf = new Uint8Array(speakerAnalyser.frequencyBinCount);
-  gainNode.connect(speakerAnalyser);
-  speakerAnalyser.connect(playbackCtx.destination);
-  nextPlayTime = playbackCtx.currentTime;
+async function playVoicePreview(voiceName, btn) {
+  const wasSame = previewActiveBtn === btn && previewAudio;
+  stopVoicePreview();
+  if (wasSame) return;
+
+  previewActiveBtn = btn;
+  setButtonLoading(btn, true, "Loading...");
+  try {
+    const res = await api(`/api/voice-preview?voice=${encodeURIComponent(voiceName || defaultVoiceName)}`);
+    if (!res.ok) {
+      let detail = "Voice preview unavailable.";
+      try {
+        const j = await res.json();
+        if (j && j.detail) detail = j.detail;
+      } catch (_) {}
+      showError(detail);
+      stopVoicePreview();
+      return;
+    }
+    const blob = await res.blob();
+    if (previewActiveBtn !== btn) return;
+    setButtonLoading(btn, false);
+    btn.textContent = "Stop";
+    previewUrl = URL.createObjectURL(blob);
+    previewAudio = new Audio(previewUrl);
+    previewAudio.volume = volumeSlider ? Number(volumeSlider.value) / 100 : 1;
+    previewAudio.onended = () => stopVoicePreview();
+    previewAudio.onerror = () => {
+      showError("Could not play voice preview.");
+      stopVoicePreview();
+    };
+    await previewAudio.play();
+  } catch (err) {
+    showError(`Preview error: ${err.message}`);
+    stopVoicePreview();
+  }
+}
+
+function populateMicSelects(devices) {
+  const targets = [micSelect, callMicSelect].filter(Boolean);
+  if (!targets.length) return;
+  const inputs = (devices || []).filter((d) => d.kind === "audioinput");
+  for (const sel of targets) {
+    sel.innerHTML = "";
+    const defOpt = document.createElement("option");
+    defOpt.value = "";
+    defOpt.textContent = inputs.length ? "System default microphone" : "Default microphone";
+    sel.appendChild(defOpt);
+    inputs.forEach((dev, idx) => {
+      if (!dev.deviceId || dev.deviceId === "default") return;
+      const opt = document.createElement("option");
+      opt.value = dev.deviceId;
+      opt.textContent = dev.label || `Microphone ${idx + 1}`;
+      sel.appendChild(opt);
+    });
+    const hasSaved = [...sel.options].some((o) => o.value === selectedMicId);
+    sel.value = hasSaved ? selectedMicId : "";
+  }
+}
+
+async function refreshMicDevices() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+  try {
+    const devs = await navigator.mediaDevices.enumerateDevices();
+    populateMicSelects(devs);
+  } catch (_) {}
+}
+
+function formatMicError(err) {
+  const name = (err && err.name) || "";
+  if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+    return "Microphone permission blocked. Allow mic access in your browser site settings.";
+  }
+  if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+    return "No microphone detected. Check that your built-in mic or headset is connected.";
+  }
+  if (name === "NotReadableError" || name === "TrackStartError") {
+    return "Microphone is busy in another app. Close other audio/call apps and retry.";
+  }
+  return `Microphone error: ${(err && err.message) || "unavailable"}`;
+}
+
+async function openMicStream(deviceId = selectedMicId) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw new Error("Microphone capture is not supported in this browser (HTTPS required).");
+  }
+  const baseAudio = {
+    echoCancellation: !RAW_MIC,
+    noiseSuppression: !RAW_MIC,
+    autoGainControl: !RAW_MIC,
+  };
+  const attempts = [];
+  if (deviceId) {
+    attempts.push({ ...baseAudio, deviceId: { exact: deviceId } });
+  }
+  attempts.push(baseAudio);
+  attempts.push(true);
+
+  let lastErr = null;
+  for (const audioConstraint of attempts) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraint });
+      for (const track of stream.getAudioTracks()) {
+        track.enabled = true;
+      }
+      refreshMicDevices();
+      return stream;
+    } catch (err) {
+      lastErr = err;
+      if (err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")) {
+        throw err;
+      }
+      if (deviceId && audioConstraint !== true && typeof audioConstraint === "object" && audioConstraint.deviceId) {
+        selectedMicId = "";
+        try { localStorage.removeItem(MIC_STORAGE_KEY); } catch (_) {}
+      }
+    }
+  }
+  throw lastErr || new Error("Could not open microphone.");
+}
+
+function stopMicTest() {
+  if (micTestRaf) {
+    cancelAnimationFrame(micTestRaf);
+    micTestRaf = 0;
+  }
+  if (micTestCtx) {
+    try { micTestCtx.close(); } catch (_) {}
+    micTestCtx = null;
+  }
+  if (micTestStream) {
+    for (const track of micTestStream.getTracks()) track.stop();
+    micTestStream = null;
+  }
+  if (micTestMeter) micTestMeter.style.width = "0%";
+  if (micTestBtn) micTestBtn.textContent = "Test mic";
+  if (micTestWrap) micTestWrap.hidden = true;
+  if (micTestStatus) {
+    micTestStatus.textContent = "Speak to test your microphone";
+    micTestStatus.classList.remove("ok", "warn");
+  }
+}
+
+async function toggleMicTest() {
+  if (micTestStream) {
+    stopMicTest();
+    return;
+  }
+  if (activeCallId || inSolo) {
+    showToast("End or mute your active call to run a standalone mic test.", "info");
+    return;
+  }
+  setButtonLoading(micTestBtn, true, "Opening...");
+  try {
+    micTestStream = await openMicStream(selectedMicId);
+    micTestCtx = new AudioContext({ latencyHint: "interactive" });
+    if (micTestCtx.state === "suspended") await micTestCtx.resume();
+    const src = micTestCtx.createMediaStreamSource(micTestStream);
+    const analyser = micTestCtx.createAnalyser();
+    analyser.fftSize = 256;
+    src.connect(analyser);
+    const buf = new Float32Array(analyser.fftSize);
+    let heardSpeech = false;
+    const startedAt = performance.now();
+
+    setButtonLoading(micTestBtn, false);
+    micTestBtn.textContent = "Stop test";
+    if (micTestWrap) micTestWrap.hidden = false;
+
+    const tick = () => {
+      if (!micTestCtx || !micTestStream) return;
+      analyser.getFloatTimeDomainData(buf);
+      let sq = 0;
+      for (let i = 0; i < buf.length; i++) sq += buf[i] * buf[i];
+      const rms = Math.sqrt(sq / buf.length);
+      const pct = Math.min(100, Math.round(rms * 500));
+      if (micTestMeter) micTestMeter.style.width = `${pct}%`;
+      if (rms > 0.015) heardSpeech = true;
+      if (micTestStatus) {
+        if (heardSpeech) {
+          micTestStatus.textContent = "Microphone is working clearly.";
+          micTestStatus.classList.add("ok");
+          micTestStatus.classList.remove("warn");
+        } else if (performance.now() - startedAt > 2500) {
+          micTestStatus.textContent = "No voice heard yet. Try speaking louder or picking another mic.";
+          micTestStatus.classList.add("warn");
+        }
+      }
+      micTestRaf = requestAnimationFrame(tick);
+    };
+    micTestRaf = requestAnimationFrame(tick);
+  } catch (err) {
+    setButtonLoading(micTestBtn, false);
+    stopMicTest();
+    showError(formatMicError(err));
+  }
+}
+
+async function restartMicStream() {
+  if (!captureCtx) return;
+  if (micWatchdogTimer) {
+    clearTimeout(micWatchdogTimer);
+    micWatchdogTimer = 0;
+  }
+  if (workletNode) {
+    try { workletNode.disconnect(); } catch (_) {}
+    workletNode = null;
+  }
+  if (captureCtx) {
+    try { await captureCtx.close(); } catch (_) {}
+    captureCtx = null;
+  }
+  if (mediaStream) {
+    for (const t of mediaStream.getTracks()) t.stop();
+    mediaStream = null;
+  }
+  await startMicCaptureOnly();
+}
+
+async function startMicCaptureOnly() {
+  mediaStream = await openMicStream(selectedMicId);
+  captureCtx = new AudioContext({ latencyHint: "interactive" });
+  if (captureCtx.state === "suspended") {
+    await captureCtx.resume();
+  }
+  const micSource = captureCtx.createMediaStreamSource(mediaStream);
+  await captureCtx.audioWorklet.addModule("/static/pcm-processor.js");
 
   workletNode = new AudioWorkletNode(captureCtx, "pcm-capture-processor", {
     processorOptions: { targetSampleRate: 16000 },
   });
 
+  micFramesSeen = 0;
   workletNode.port.onmessage = (event) => {
+    micFramesSeen += 1;
     const { buffer, level } = event.data;
     if (isMuted) {
       micMeter.style.width = "0%";
@@ -938,9 +1175,48 @@ async function startMicCapture() {
   };
 
   micSource.connect(workletNode);
+  micWatchdogTimer = setTimeout(async () => {
+    if (!captureCtx || isMuted) return;
+    if (captureCtx.state === "suspended") {
+      try { await captureCtx.resume(); } catch (_) {}
+    }
+    if (micFramesSeen === 0) {
+      showError("No microphone signal received. Check mic permission or switch device in Languages.");
+    }
+  }, 1800);
+}
+
+async function startMicCapture() {
+  stopMicTest();
+  stopVoicePreview();
+  if (captureCtx) return;
+
+  playbackCtx = new AudioContext({ sampleRate: 24000, latencyHint: "interactive" });
+  if (playbackCtx.state === "suspended") {
+    try { await playbackCtx.resume(); } catch (_) {}
+  }
+  gainNode = playbackCtx.createGain();
+  gainNode.gain.value = Number(volumeSlider.value) / 100;
+  speakerAnalyser = playbackCtx.createAnalyser();
+  speakerAnalyser.fftSize = 64;
+  speakerFreqBuf = new Uint8Array(speakerAnalyser.frequencyBinCount);
+  gainNode.connect(speakerAnalyser);
+  speakerAnalyser.connect(playbackCtx.destination);
+  nextPlayTime = playbackCtx.currentTime;
+
+  try {
+    await startMicCaptureOnly();
+  } catch (err) {
+    stopMicCapture();
+    throw new Error(formatMicError(err));
+  }
 }
 
 function stopMicCapture() {
+  if (micWatchdogTimer) {
+    clearTimeout(micWatchdogTimer);
+    micWatchdogTimer = 0;
+  }
   if (workletNode) {
     workletNode.disconnect();
     workletNode = null;
@@ -1319,6 +1595,8 @@ function resetCallUi() {
   floorHolder = null;
   stopRingtone();
   stopCallTimer();
+  stopMicTest();
+  stopVoicePreview();
   stopMicCapture();
   resetTurns();
   activeCallId = null;
@@ -1406,7 +1684,9 @@ function connectUserSocket() {
         callLangDrawer.hidden = false;
         callSpeakSelect.value = mySpeakSelect.value;
         callListenSelect.value = myListenSelect.value;
+        if (callVoiceSelect && myVoiceSelect) callVoiceSelect.value = myVoiceSelect.value;
         callCleanupToggle.checked = smartCleanupToggle.checked;
+        refreshMicDevices();
         callPeerAvatar.textContent = getInitials(msg.peer.username);
         callPeerName.textContent = peerName;
         callPeerMeta.textContent = `Speaks ${formatLangName(msg.peer.speak_lang)}`;
@@ -1447,7 +1727,9 @@ function connectUserSocket() {
         callLangDrawer.hidden = false;
         callSpeakSelect.value = mySpeakSelect.value;
         callListenSelect.value = myListenSelect.value;
+        if (callVoiceSelect && myVoiceSelect) callVoiceSelect.value = myVoiceSelect.value;
         callCleanupToggle.checked = smartCleanupToggle.checked;
+        refreshMicDevices();
         callPeerAvatar.textContent = "VP";
         callPeerName.textContent = "Voice Practice";
         callPeerMeta.textContent = `Translating to ${languageNames[msg.target_lang] || msg.target_lang}`;
@@ -1522,8 +1804,12 @@ function enterApp(user, token) {
   renderHeaderIdentity(user);
   mySpeakSelect.value = user.speak_lang;
   myListenSelect.value = user.listen_lang;
+  const userVoice = user.voice_name || defaultVoiceName;
+  if (myVoiceSelect) myVoiceSelect.value = userVoice;
+  if (callVoiceSelect) callVoiceSelect.value = userVoice;
   soloTargetSelect.value = "zh";
   updateIdleLangSummary();
+  refreshMicDevices();
 
   if (bootLoader) bootLoader.hidden = true;
   authView.hidden = true;
@@ -1563,6 +1849,21 @@ async function loadLanguages() {
 
   soloTargetSelect.value = "zh";
   drawerSoloLang.value = "zh";
+
+  defaultVoiceName = data.default_voice || "Kore";
+  const voices = data.voices || [];
+  for (const sel of [myVoiceSelect, callVoiceSelect].filter(Boolean)) {
+    sel.innerHTML = "";
+    for (const v of voices) {
+      const opt = document.createElement("option");
+      opt.value = v.id;
+      const gLabel = v.gender === "male" ? "Male" : v.gender === "female" ? "Female" : "Adaptive";
+      opt.textContent = `${v.name} (${gLabel} - ${v.tone})`;
+      sel.appendChild(opt);
+    }
+    sel.value = (currentUser && currentUser.voice_name) || defaultVoiceName;
+  }
+  refreshMicDevices();
 }
 
 function jumpToAuth(mode) {
@@ -1738,6 +2039,10 @@ settingsToggleBtn.addEventListener("click", () => {
   if (!settingsDrawer.hidden) {
     editNameBar.hidden = true;
     refreshAiLimits();
+    refreshMicDevices();
+  } else {
+    stopMicTest();
+    stopVoicePreview();
   }
 });
 
@@ -2026,14 +2331,19 @@ function sendLangConfig(source = "sidebar") {
     mySpeakSelect.value = callSpeakSelect.value;
     myListenSelect.value = callListenSelect.value;
     smartCleanupToggle.checked = callCleanupToggle.checked;
+    if (myVoiceSelect && callVoiceSelect) myVoiceSelect.value = callVoiceSelect.value;
   } else {
     callSpeakSelect.value = mySpeakSelect.value;
     callListenSelect.value = myListenSelect.value;
     callCleanupToggle.checked = smartCleanupToggle.checked;
+    if (callVoiceSelect && myVoiceSelect) callVoiceSelect.value = myVoiceSelect.value;
   }
 
   currentUser.speak_lang = mySpeakSelect.value;
   currentUser.listen_lang = myListenSelect.value;
+  if (myVoiceSelect && myVoiceSelect.value) {
+    currentUser.voice_name = myVoiceSelect.value;
+  }
   saveSession();
   updateIdleLangSummary();
 
@@ -2044,6 +2354,7 @@ function sendLangConfig(source = "sidebar") {
         speak_lang: mySpeakSelect.value,
         listen_lang: myListenSelect.value,
         smart_cleanup: smartCleanupToggle.checked,
+        voice_name: (myVoiceSelect && myVoiceSelect.value) || defaultVoiceName,
       })
     );
   }
@@ -2052,6 +2363,39 @@ function sendLangConfig(source = "sidebar") {
 mySpeakSelect.addEventListener("change", () => sendLangConfig("sidebar"));
 myListenSelect.addEventListener("change", () => sendLangConfig("sidebar"));
 smartCleanupToggle.addEventListener("change", () => sendLangConfig("sidebar"));
+if (myVoiceSelect) myVoiceSelect.addEventListener("change", () => sendLangConfig("sidebar"));
+if (myVoicePreviewBtn && myVoiceSelect) {
+  myVoicePreviewBtn.addEventListener("click", () => playVoicePreview(myVoiceSelect.value, myVoicePreviewBtn));
+}
+if (callVoiceSelect) callVoiceSelect.addEventListener("change", () => sendLangConfig("call"));
+if (callVoicePreviewBtn && callVoiceSelect) {
+  callVoicePreviewBtn.addEventListener("click", () => playVoicePreview(callVoiceSelect.value, callVoicePreviewBtn));
+}
+if (micTestBtn) {
+  micTestBtn.addEventListener("click", () => toggleMicTest());
+}
+[micSelect, callMicSelect].filter(Boolean).forEach((sel) => {
+  sel.addEventListener("change", async () => {
+    selectedMicId = sel.value || "";
+    try { localStorage.setItem(MIC_STORAGE_KEY, selectedMicId); } catch (_) {}
+    if (micSelect && micSelect !== sel) micSelect.value = selectedMicId;
+    if (callMicSelect && callMicSelect !== sel) callMicSelect.value = selectedMicId;
+    if (micTestStream) {
+      stopMicTest();
+      await toggleMicTest();
+    } else if (captureCtx) {
+      try {
+        await restartMicStream();
+        showToast("Switched microphone.", "success");
+      } catch (err) {
+        showError(formatMicError(err));
+      }
+    }
+  });
+});
+if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+  navigator.mediaDevices.addEventListener("devicechange", () => refreshMicDevices());
+}
 
 callLangBtn.addEventListener("click", () => {
   callLangDrawer.hidden = !callLangDrawer.hidden;
