@@ -23,6 +23,13 @@ MODEL_ID = os.getenv("GEMINI_TRANSLATE_MODEL", "gemini-4-live-translate").strip(
 TURN_IDLE_SECONDS = float(os.getenv("GEMINI_TURN_IDLE_SECONDS", "1.4"))   # quiet gap that ends a bubble
 TURN_MAX_CHARS = int(os.getenv("GEMINI_TURN_MAX_CHARS", "150"))            # force a new bubble in long run-ons
 
+KEEPALIVE_SECONDS = float(os.getenv("GEMINI_KEEPALIVE_SECONDS", "20"))   # silent frame cadence while nothing is sent
+MAX_QUEUE_CHUNKS = int(os.getenv("GEMINI_MAX_QUEUE_CHUNKS", "160"))      # ~8s of 50 ms chunks; older audio is stale
+MAX_RECONNECTS = int(os.getenv("GEMINI_MAX_RECONNECTS", "6"))            # consecutive short-lived sessions before giving up
+RECONNECT_BASE_DELAY = float(os.getenv("GEMINI_RECONNECT_BASE_DELAY", "0.4"))
+RECONNECT_MAX_DELAY = float(os.getenv("GEMINI_RECONNECT_MAX_DELAY", "4"))
+SILENCE_CHUNK = bytes(3200)  # 100 ms of 16 kHz 16-bit mono silence
+
 # Gemini writes what it hears in the script it detects (Devanagari for Hindi, Arabic script for Urdu).
 # Show it as Roman letters ("Hinglish") instead, which is how people actually read and type it.
 ROMAN_ORIGINAL = os.getenv("ROMAN_ORIGINAL", "1").strip().lower() not in {"0", "false", "no", "off"}
@@ -48,6 +55,8 @@ class TranslationSession:
         username: str = "anonymous",
         limiter: AILimiter | None = None,
         voice_name: str = DEFAULT_VOICE,
+        on_status: Callable[[str, str], Awaitable[None]] | None = None,
+        on_fatal: Callable[[str], Awaitable[bool]] | None = None,
         **_ignored,
     ) -> None:
         self.api_key = api_key
@@ -59,6 +68,9 @@ class TranslationSession:
         self._on_event = on_event
         self._on_interrupted = on_interrupted
         self._on_error = on_error
+        self._on_status = on_status
+        self._on_fatal = on_fatal
+        self._status = ""
 
         self._audio_queue: asyncio.Queue[bytes | None] = asyncio.Queue()
         self._task: asyncio.Task[None] | None = None
@@ -86,8 +98,17 @@ class TranslationSession:
         self._task = asyncio.create_task(self._run())
 
     async def send_audio(self, pcm_bytes: bytes) -> None:
-        if self._running:
-            self._audio_queue.put_nowait(pcm_bytes)
+        if not self._running:
+            return
+        # Real-time audio: when the link stalls, old audio is worthless, so drop the oldest
+        # instead of letting latency pile up (like a VoIP jitter buffer overflow).
+        q = self._audio_queue
+        while q.qsize() >= MAX_QUEUE_CHUNKS:
+            try:
+                q.get_nowait()
+            except asyncio.QueueEmpty:
+                break
+        q.put_nowait(pcm_bytes)
 
     def abort_phrase(self) -> None:
         """No-op: Gemini streams continuously; the floor is enforced by silencing held audio."""
@@ -158,8 +179,10 @@ class TranslationSession:
         dec = await self._limiter.acquire_turn(self.username)
         if not dec.allowed:
             self._gate_until = time.monotonic() + dec.retry_after
+            await self._set_status("limited", "Translation paused briefly")
             await self._notify_limited(dec.reason)
             return False
+        await self._set_status("ready")
         self._utt = ev.next_utt_id()
         self._original = ""
         self._translated = ""
@@ -228,16 +251,45 @@ class TranslationSession:
             await self._emit(self._stage)
         return True
 
+    async def _set_status(self, state: str, detail: str = "") -> None:
+        """Tells the owner (and so the user's screen) what the translator is doing."""
+        if state == self._status:
+            return
+        self._status = state
+        if self._on_status is not None and self._running:
+            try:
+                await self._on_status(state, detail)
+            except Exception:
+                logger.debug("status delivery failed", exc_info=True)
+
+    async def _escalate(self, reason: str) -> bool:
+        """Asks the owner to hand this speaker to a backup translator. True when it took over."""
+        if self._on_fatal is None or not self._running:
+            return False
+        try:
+            return bool(await self._on_fatal(reason))
+        except Exception:
+            logger.exception("translator failover handler failed")
+            return False
+
     async def _run(self) -> None:
-        consecutive_short_failures = 0
+        """Supervises the upstream Live session. Any end or failure (dropped socket, GoAway,
+        idle close, transient error) reconnects with backoff, so a call never silently ends
+        up without translation."""
+        attempts = 0
         while self._running:
             if not self._limiter.circuit.is_available("gemini"):
                 rem = int(self._limiter.circuit.cooldown_remaining("gemini")) + 1
-                await self._notify_limited(f"Gemini Live is cooling down after rate limit. Wait {rem}s.")
-                return
+                await self._set_status("limited", f"Busy, retrying in {rem}s")
+                if await self._escalate("cooldown"):
+                    return
+                await self._notify_limited(f"Translator is cooling down after a rate limit. Retrying in {rem}s.")
+                await asyncio.sleep(min(float(rem), 5.0))
+                continue
 
             self._reconnect_requested = False
             connected_at = time.monotonic()
+            await self._set_status("reconnecting" if attempts else "connecting")
             client = genai.Client(api_key=self.api_key, http_options={"api_version": "v1beta"})
             speech_config = None
             if self.voice_name and self.voice_name.lower() != "auto":
@@ -259,6 +311,7 @@ class TranslationSession:
 
             try:
                 async with client.aio.live.connect(model=MODEL_ID, config=config) as session:
+                    await self._set_status("ready")
                     sender = asyncio.create_task(self._send_loop(session))
                     receiver = asyncio.create_task(self._receive_loop(session))
                     idler = asyncio.create_task(self._idle_watch())
@@ -270,37 +323,38 @@ class TranslationSession:
                         if exc and not isinstance(exc, asyncio.CancelledError):
                             raise exc
                 await self._end_turn(ev.DONE)
-                if not self._running:
-                    return
-                if self._reconnect_requested or (time.monotonic() - connected_at > 10.0):
-                    consecutive_short_failures = 0
-                    await asyncio.sleep(0.25)
-                    continue
-                return
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
                 logger.exception("Gemini Live Translate session error")
+                await self._end_turn(ev.DONE)
                 msg = str(exc)
                 low = msg.lower()
                 if "429" in msg or "resource_exhausted" in low or "quota" in low:
                     self._limiter.circuit.mark_rate_limited("gemini")
-                    if self._running:
-                        await self._on_error(f"Gemini rate limit / quota exceeded: {exc}")
-                    return
+                    await self._set_status("limited", "Translator is busy")
+                    if await self._escalate("quota"):
+                        return
+                    await self._notify_limited("Translator quota reached. Retrying shortly.")
+                    continue  # the loop top waits out the cooldown
 
-                elapsed = time.monotonic() - connected_at
-                is_inactivity = "1008" in msg or "aborted" in low or "inactivity" in low or "1001" in msg or "1006" in msg
-                if self._running and elapsed > 15.0 and is_inactivity and consecutive_short_failures < 3:
-                    consecutive_short_failures += 1
-                    await self._end_turn(ev.DONE)
-                    logger.info("Gemini Live connection closed after %.1fs; reconnecting cleanly.", elapsed)
-                    await asyncio.sleep(0.5)
-                    continue
-
-                if self._running:
-                    await self._on_error(f"Translation session error: {exc}")
+            if not self._running:
                 return
+            if self._reconnect_requested or time.monotonic() - connected_at > 10.0:
+                attempts = 0
+            else:
+                attempts += 1
+            if attempts > MAX_RECONNECTS:
+                await self._set_status("error", "Translation unavailable")
+                if await self._escalate("unstable"):
+                    return
+                if self._running:
+                    await self._on_error("Translation keeps disconnecting. Check your connection and try again.")
+                return
+            if not self._reconnect_requested:
+                await asyncio.sleep(min(RECONNECT_MAX_DELAY, RECONNECT_BASE_DELAY * 2 ** max(0, attempts - 1)))
+            logger.info("Gemini Live connection ended after %.1fs; reconnecting (attempt %d).",
+                        time.monotonic() - connected_at, attempts)
 
     async def _idle_watch(self) -> None:
         """Closes the current bubble after a quiet gap, so continuous speech becomes readable sentences."""
@@ -311,7 +365,15 @@ class TranslationSession:
 
     async def _send_loop(self, session: genai.live.AsyncSession) -> None:
         while self._running:
-            chunk = await self._audio_queue.get()
+            try:
+                chunk = await asyncio.wait_for(self._audio_queue.get(), timeout=KEEPALIVE_SECONDS)
+            except asyncio.TimeoutError:
+                # Muted or quiet for a while: a tiny silent frame stops Gemini from closing the
+                # session for client inactivity (it does after 120s), without costing quota.
+                await session.send_realtime_input(
+                    audio=types.Blob(data=SILENCE_CHUNK, mime_type="audio/pcm;rate=16000")
+                )
+                continue
             if chunk is None:
                 break
             if time.monotonic() < self._gate_until:
@@ -323,6 +385,7 @@ class TranslationSession:
                 dec = await self._limiter.record_streamed_audio(self.username, secs)
                 if not dec.allowed:
                     self._gate_until = time.monotonic() + dec.retry_after
+                    await self._set_status("limited", "Daily translation time reached")
                     await self._notify_limited(dec.reason)
                     continue
             await session.send_realtime_input(
@@ -333,6 +396,7 @@ class TranslationSession:
         # Wrap receive() in while self._running because google-genai stops each iterator on turn completion.
         while self._running:
             got_any = False
+            last_content = None
             async for response in session.receive():
                 got_any = True
                 if not self._running:
@@ -346,6 +410,7 @@ class TranslationSession:
                 content = response.server_content
                 if not content:
                     continue
+                last_content = content
                 self._last_activity = time.monotonic()
 
                 if content.input_transcription and content.input_transcription.text:
@@ -378,5 +443,5 @@ class TranslationSession:
             if not got_any:
                 return
 
-            if getattr(content, "turn_complete", False):
+            if last_content is not None and getattr(last_content, "turn_complete", False):
                 await self._end_turn(ev.DONE)

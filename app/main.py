@@ -1,6 +1,7 @@
 """FastAPI server for WhatsApp-style voice-bridge calling and translation."""
 
 import asyncio
+import importlib.util
 import json
 import logging
 import os
@@ -141,6 +142,8 @@ class ActiveCall:
 FLOOR_CONTROL = os.getenv("FLOOR_CONTROL", "0").strip().lower() in {"1", "true", "yes", "on"}
 FLOOR_TAIL_SECONDS = 0.35   # grace after the last translated audio finishes playing
 FLOOR_MAX_IDLE = 15.0       # safety: a floor with no activity this long is released
+RING_TIMEOUT_SECONDS = float(os.getenv("RING_TIMEOUT_SECONDS", "35"))
+CALL_RECONNECT_GRACE_SECONDS = float(os.getenv("CALL_RECONNECT_GRACE_SECONDS", "15"))
 
 
 @dataclass
@@ -170,6 +173,43 @@ class CallCoordinator:
         self.pending_calls: dict[str, PendingCall] = {}
         self.active_calls: dict[str, ActiveCall] = {}
         self.floors: dict[str, Floor] = {}
+        self._ring_timers: dict[str, asyncio.Task] = {}
+        self._reconnect_timers: dict[str, asyncio.Task] = {}
+        self._disconnected_in_call: dict[str, str] = {}
+
+    @staticmethod
+    def _has_backup_translator() -> bool:
+        if os.getenv("GROQ_API_KEY", "").strip():
+            return True
+        if os.getenv("DEEPGRAM_API_KEY", "").strip():
+            return True
+        return importlib.util.find_spec("faster_whisper") is not None
+
+    def _cancel_ring_timeout(self, call_id: str) -> None:
+        task = self._ring_timers.pop(call_id, None)
+        if task and not task.done():
+            task.cancel()
+
+    def _schedule_ring_timeout(self, call_id: str) -> None:
+        self._cancel_ring_timeout(call_id)
+        if RING_TIMEOUT_SECONDS <= 0:
+            return
+
+        async def _timeout() -> None:
+            try:
+                await asyncio.sleep(RING_TIMEOUT_SECONDS)
+            except asyncio.CancelledError:
+                return
+            pending = self.pending_calls.get(call_id)
+            if pending:
+                await self.cancel_or_decline(pending.caller, call_id, reason="no_answer")
+
+        self._ring_timers[call_id] = asyncio.create_task(_timeout())
+
+    def _cancel_reconnect_timer(self, username: str) -> None:
+        task = self._reconnect_timers.pop(username, None)
+        if task and not task.done():
+            task.cancel()
 
     def _provider_and_key(self) -> tuple[str, str]:
         api_key = os.getenv("GEMINI_API_KEY", "").strip()
@@ -183,12 +223,41 @@ class CallCoordinator:
         old = self.online.get(session.username)
         if old:
             await self._send_json(old.websocket, {"type": "replaced"})
-            await self.disconnect_user(old)
+            await self.disconnect_user(old, allow_grace=False)
             try:
                 await old.websocket.close(code=4000)
             except Exception:
                 pass
         self.online[session.username] = session
+
+        # Resume an active call if the user reconnected within the grace window.
+        held_call_id = self._disconnected_in_call.pop(session.username, None)
+        self._cancel_reconnect_timer(session.username)
+        if held_call_id and held_call_id in self.active_calls:
+            active = self.active_calls[held_call_id]
+            peer_name = active.user_b if active.user_a == session.username else active.user_a
+            peer = self.online.get(peer_name)
+            if peer and peer.active_call_id == held_call_id:
+                session.active_call_id = held_call_id
+                session.is_muted = False
+                await self._start_pair_translators(session, peer)
+                provider, _ = self._provider_and_key()
+                for me, other in ((session, peer), (peer, session)):
+                    await self._send_json(
+                        me.websocket,
+                        {
+                            "type": "call_resumed",
+                            "call_id": held_call_id,
+                            "provider": provider,
+                            "peer": {
+                                "username": other.username,
+                                "display_name": other.display_name,
+                                "speak_lang": other.speak_lang,
+                                "listen_lang": other.listen_lang,
+                            },
+                        },
+                    )
+
         await self.send_requests_to(session.username)
         await self.broadcast_contacts()
 
@@ -214,7 +283,7 @@ class CallCoordinator:
             sess.display_name = new_u
             self.online[new_u] = sess
 
-    async def disconnect_user(self, session: UserSession) -> None:
+    async def disconnect_user(self, session: UserSession, allow_grace: bool = True) -> None:
         if self.online.get(session.username) is not session:
             return
         self.online.pop(session.username, None)
@@ -222,8 +291,43 @@ class CallCoordinator:
         if session.pending_call_id:
             await self.cancel_or_decline(session.username, session.pending_call_id, reason="missed")
         if session.active_call_id:
-            await self.end_call(session.username, session.active_call_id)
-        await self._close_translator(session)
+            call_id = session.active_call_id
+            active = self.active_calls.get(call_id)
+            peer_name = (
+                (active.user_b if active.user_a == session.username else active.user_a)
+                if active
+                else None
+            )
+            peer = self.online.get(peer_name) if peer_name else None
+            if allow_grace and active and peer and CALL_RECONNECT_GRACE_SECONDS > 0:
+                await self._close_translator(session)
+                await self._close_translator(peer)
+                self._disconnected_in_call[session.username] = call_id
+                await self._send_json(
+                    peer.websocket,
+                    {
+                        "type": "peer_reconnecting",
+                        "call_id": call_id,
+                        "peer": session.username,
+                        "grace_seconds": int(CALL_RECONNECT_GRACE_SECONDS),
+                    },
+                )
+                self._cancel_reconnect_timer(session.username)
+
+                async def _expire_grace(u: str = session.username, cid: str = call_id) -> None:
+                    try:
+                        await asyncio.sleep(CALL_RECONNECT_GRACE_SECONDS)
+                    except asyncio.CancelledError:
+                        return
+                    if self._disconnected_in_call.get(u) == cid:
+                        self._disconnected_in_call.pop(u, None)
+                        await self.end_call(u, cid, reason="Connection lost.")
+
+                self._reconnect_timers[session.username] = asyncio.create_task(_expire_grace())
+            else:
+                await self.end_call(session.username, call_id, reason="Connection lost.")
+        else:
+            await self._close_translator(session)
         await self.broadcast_contacts()
 
     def build_contacts_payload(self, username: str) -> list[dict]:
@@ -240,6 +344,8 @@ class CallCoordinator:
                     status = "ringing"
                 else:
                     status = "online"
+            elif u in self._disconnected_in_call:
+                status = "in_call"
             result.append(
                 {
                     "username": u,
@@ -268,6 +374,10 @@ class CallCoordinator:
             return
         if caller.active_call_id or caller.pending_call_id:
             await self._send_json(caller.websocket, {"type": "error", "message": "You are already in a call."})
+            return
+
+        if target_u in self._disconnected_in_call:
+            await self._send_json(caller.websocket, {"type": "error", "message": "That person is currently on another call."})
             return
 
         callee = self.online.get(target_u)
@@ -326,12 +436,14 @@ class CallCoordinator:
                 },
             },
         )
+        self._schedule_ring_timeout(call_id)
         await self.broadcast_contacts()
 
     async def accept_call(self, callee_name: str, call_id: str) -> None:
         pending = self.pending_calls.get(call_id)
         if not pending or pending.callee != callee_name:
             return
+        self._cancel_ring_timeout(call_id)
         caller = self.online.get(pending.caller)
         callee = self.online.get(pending.callee)
         if not caller or not callee:
@@ -359,6 +471,7 @@ class CallCoordinator:
         await self.broadcast_contacts()
 
     async def cancel_or_decline(self, actor_name: str, call_id: str, reason: str = "declined") -> None:
+        self._cancel_ring_timeout(call_id)
         pending = self.pending_calls.pop(call_id, None)
         if not pending:
             return
@@ -370,22 +483,29 @@ class CallCoordinator:
         if callee and callee.pending_call_id == call_id:
             callee.pending_call_id = None
 
-        final_status = "missed" if actor_name == pending.caller or reason == "missed" else "declined"
+        final_status = "missed" if actor_name == pending.caller or reason in {"missed", "no_answer"} else "declined"
         db.finish_call_log(pending.log_id, final_status)
 
-        msg_for_caller = "Call cancelled." if actor_name == pending.caller else "Call declined."
-        msg_for_callee = "Missed call." if actor_name == pending.caller else "Call declined."
+        if reason == "no_answer":
+            msg_for_caller = "No answer."
+            msg_for_callee = "Missed call."
+        else:
+            msg_for_caller = "Call cancelled." if actor_name == pending.caller else "Call declined."
+            msg_for_callee = "Missed call." if actor_name == pending.caller else "Call declined."
         if caller:
             await self._send_json(caller.websocket, {"type": "call_ended", "reason": msg_for_caller})
         if callee:
             await self._send_json(callee.websocket, {"type": "call_ended", "reason": msg_for_callee})
         await self.broadcast_contacts()
 
-    async def end_call(self, actor_name: str, call_id: str) -> None:
+    async def end_call(self, actor_name: str, call_id: str, reason: str = "Call ended.") -> None:
         active = self.active_calls.pop(call_id, None)
         self.floors.pop(call_id, None)
         if not active:
             return
+        for u in (active.user_a, active.user_b):
+            self._disconnected_in_call.pop(u, None)
+            self._cancel_reconnect_timer(u)
         db.finish_call_log(active.log_id, "completed")
 
         user_a = self.online.get(active.user_a)
@@ -396,7 +516,7 @@ class CallCoordinator:
                     sess.active_call_id = None
                 sess.is_muted = False
                 await self._close_translator(sess)
-                await self._send_json(sess.websocket, {"type": "call_ended", "reason": "Call ended."})
+                await self._send_json(sess.websocket, {"type": "call_ended", "reason": reason})
         await self.broadcast_contacts()
 
     async def start_solo(self, username: str, target_lang: str) -> None:
@@ -615,6 +735,35 @@ class CallCoordinator:
         async def on_error(msg: str) -> None:
             await self._send_json(speaker.websocket, {"type": "error", "message": msg})
 
+        async def on_status(state: str, detail: str = "") -> None:
+            payload = {
+                "type": "translator_status",
+                "state": state,
+                "detail": detail,
+                "provider": provider,
+            }
+            await self._send_json(speaker.websocket, {**payload, "who": "self"})
+            if recipient is not speaker:
+                await self._send_json(recipient.websocket, {**payload, "who": "remote"})
+
+        translator_ref: list[TranslationSession | FreeTranslationSession | None] = [None]
+
+        async def on_fatal(reason: str) -> bool:
+            if speaker.translator is not translator_ref[0]:
+                return False
+            if provider == "gemini" and self._has_backup_translator():
+                logger.warning(
+                    "Gemini translator failed for %s (%s); failing over to free pipeline",
+                    speaker.username,
+                    reason,
+                )
+                await on_status("reconnecting", "Switching to backup translator...")
+                await self._start_translator(speaker, recipient, target_lang, "free", "")
+                return True
+            await on_status("error", reason)
+            await on_error(reason)
+            return False
+
         if provider == "free":
             translator: TranslationSession | FreeTranslationSession = FreeTranslationSession(
                 target_language_code=target_lang,
@@ -622,6 +771,7 @@ class CallCoordinator:
                 on_event=on_event,
                 on_interrupted=on_interrupted,
                 on_error=on_error,
+                on_status=on_status,
                 source_language_code=speaker.speak_lang,
                 smart_cleanup=speaker.smart_cleanup,
                 username=speaker.username,
@@ -636,10 +786,13 @@ class CallCoordinator:
                 on_event=on_event,
                 on_interrupted=on_interrupted,
                 on_error=on_error,
+                on_status=on_status,
+                on_fatal=on_fatal,
                 username=speaker.username,
                 limiter=ai_limiter,
                 voice_name=speaker.voice_name,
             )
+        translator_ref[0] = translator
         speaker.translator = translator
         translator.start()
 
@@ -956,13 +1109,6 @@ async def user_websocket(websocket: WebSocket) -> None:
                         chunk = bytes(len(chunk))  # silence keeps the translator's timing intact
                     await session.translator.send_audio(chunk)
             elif message.get("text") is not None:
-                ctrl_dec = ai_limiter.allow_ws_control(session.username)
-                if not ctrl_dec.allowed:
-                    if ai_limiter.should_notify(session.username):
-                        await coordinator._send_json(
-                            session.websocket, {"type": "error", "message": ctrl_dec.reason}
-                        )
-                    continue
                 try:
                     data = json.loads(message["text"])
                 except json.JSONDecodeError:
@@ -971,6 +1117,19 @@ async def user_websocket(websocket: WebSocket) -> None:
                     continue
 
                 msg_type = data.get("type")
+                if msg_type == "ping":
+                    await coordinator._send_json(
+                        session.websocket, {"type": "pong", "ts": data.get("ts")}
+                    )
+                    continue
+
+                ctrl_dec = ai_limiter.allow_ws_control(session.username)
+                if not ctrl_dec.allowed:
+                    if ai_limiter.should_notify(session.username):
+                        await coordinator._send_json(
+                            session.websocket, {"type": "error", "message": ctrl_dec.reason}
+                        )
+                    continue
                 if msg_type == "call":
                     await coordinator.start_call(session.username, str(data.get("target", "")))
                 elif msg_type == "accept_call":

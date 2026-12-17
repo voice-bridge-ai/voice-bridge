@@ -144,6 +144,14 @@ let micTestCtx = null;
 let micTestRaf = 0;
 let micWatchdogTimer = 0;
 let micFramesSeen = 0;
+let wsPingTimer = 0;
+let lastPongAt = 0;
+let peerReconnecting = false;
+let callSocketReconnecting = false;
+let resumeCheckTimer = 0;
+let translatorState = "ready";
+let translatorDetail = "";
+let micReacquiring = false;
 
 let landingLanguages = [];
 let showAllLandingLangs = false;
@@ -794,7 +802,22 @@ function refreshStatus() {
   let text = "Ready";
   let state = "idle";
   let who = "";
-  if (isMuted) {
+  if (callSocketReconnecting) {
+    text = "Reconnecting call…";
+    state = "reconnecting";
+  } else if (peerReconnecting) {
+    text = `${peerName} reconnecting…`;
+    state = "reconnecting";
+  } else if (translatorState === "reconnecting") {
+    text = translatorDetail || "Reconnecting translator…";
+    state = "reconnecting";
+  } else if (translatorState === "connecting") {
+    text = translatorDetail || "Connecting translator…";
+    state = "working";
+  } else if (translatorState === "error") {
+    text = translatorDetail || "Translator unavailable";
+    state = "error";
+  } else if (isMuted) {
     text = "Mic muted";
     state = "muted";
   } else if (s.self.listening && s.remote.listening) {
@@ -897,7 +920,10 @@ function playPcm24k(arrayBuffer) {
   source.connect(gainNode);
 
   const now = playbackCtx.currentTime;
-  if (nextPlayTime < now) {
+  if (nextPlayTime - now > 4.0) {
+    stopPlaybackQueue();
+    nextPlayTime = now + 0.05;
+  } else if (nextPlayTime < now) {
     nextPlayTime = now + 0.05; // small jitter buffer after an underrun
   }
   source.start(nextPlayTime);
@@ -1146,9 +1172,35 @@ async function restartMicStream() {
   await startMicCaptureOnly();
 }
 
+async function reacquireMic(reason) {
+  if (micReacquiring || (!activeCallId && !inSolo)) return;
+  micReacquiring = true;
+  if (reason) showError(reason);
+  try {
+    await switchActiveMic(selectedMicId);
+  } catch (err) {
+    showError(`Microphone error: ${formatMicError(err)}`);
+  } finally {
+    micReacquiring = false;
+  }
+}
+
 async function startMicCaptureOnly() {
   mediaStream = await openMicStream(selectedMicId);
+  const track = mediaStream.getAudioTracks()[0];
+  if (track) {
+    track.onended = () => {
+      if (activeCallId || inSolo) {
+        reacquireMic("Microphone disconnected. Reconnecting…");
+      }
+    };
+  }
   captureCtx = new AudioContext({ latencyHint: "interactive" });
+  captureCtx.onstatechange = () => {
+    if (captureCtx && (captureCtx.state === "suspended" || captureCtx.state === "interrupted") && (activeCallId || inSolo)) {
+      captureCtx.resume().catch(() => {});
+    }
+  };
   if (captureCtx.state === "suspended") {
     await captureCtx.resume();
   }
@@ -1172,7 +1224,7 @@ async function startMicCaptureOnly() {
     const pct = Math.min(100, Math.round(activeLevel * 450));
     micMeter.style.width = `${pct}%`;
     animateWave(micWave, Math.min(1, activeLevel * 5));
-    if (ws && ws.readyState === WebSocket.OPEN) {
+    if (ws && ws.readyState === WebSocket.OPEN && ws.bufferedAmount < 65536) {
       ws.send(buffer);
     }
   };
@@ -1195,6 +1247,11 @@ async function startMicCapture() {
   if (captureCtx) return;
 
   playbackCtx = new AudioContext({ sampleRate: 24000, latencyHint: "interactive" });
+  playbackCtx.onstatechange = () => {
+    if (playbackCtx && (playbackCtx.state === "suspended" || playbackCtx.state === "interrupted") && (activeCallId || inSolo)) {
+      playbackCtx.resume().catch(() => {});
+    }
+  };
   if (playbackCtx.state === "suspended") {
     try { await playbackCtx.resume(); } catch (_) {}
   }
@@ -1594,8 +1651,51 @@ function nudgeSpeakLanguage() {
   }
 }
 
+function stopWsHeartbeat() {
+  clearInterval(wsPingTimer);
+  wsPingTimer = 0;
+}
+
+function startWsHeartbeat(socket) {
+  stopWsHeartbeat();
+  lastPongAt = Date.now();
+  wsPingTimer = setInterval(() => {
+    if (ws !== socket || socket.readyState !== WebSocket.OPEN) {
+      stopWsHeartbeat();
+      return;
+    }
+    if (Date.now() - lastPongAt > 35000) {
+      try { socket.close(); } catch (_) {}
+      return;
+    }
+    try {
+      socket.send(JSON.stringify({ type: "ping", ts: Date.now() }));
+    } catch (_) {}
+  }, 15000);
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || (!activeCallId && !inSolo)) return;
+  if (captureCtx && captureCtx.state === "suspended") {
+    captureCtx.resume().catch(() => {});
+  }
+  if (playbackCtx && playbackCtx.state === "suspended") {
+    playbackCtx.resume().catch(() => {});
+  }
+  const track = mediaStream && mediaStream.getAudioTracks()[0];
+  if (!track || track.readyState === "ended") {
+    reacquireMic();
+  }
+});
+
 function resetCallUi() {
   floorHolder = null;
+  peerReconnecting = false;
+  callSocketReconnecting = false;
+  translatorState = "ready";
+  translatorDetail = "";
+  clearTimeout(resumeCheckTimer);
+  resumeCheckTimer = 0;
   stopRingtone();
   stopCallTimer();
   stopMicTest();
@@ -1643,7 +1743,21 @@ function connectUserSocket() {
     switch (msg.type) {
       case "auth_ok":
         reconnectAttempts = 0;
+        startWsHeartbeat(socket);
         setConnStatus("online", "Connected");
+        if (callSocketReconnecting && activeCallId) {
+          clearTimeout(resumeCheckTimer);
+          resumeCheckTimer = setTimeout(() => {
+            if (callSocketReconnecting && activeCallId) {
+              resetCallUi();
+              showStage("idle");
+              showError("Call ended: connection lost.");
+            }
+          }, 1500);
+        }
+        break;
+      case "pong":
+        lastPongAt = Date.now();
         break;
       case "auth_failed":
         setConnStatus("offline", "Offline");
@@ -1767,6 +1881,40 @@ function connectUserSocket() {
       case "interrupted":
         stopPlaybackQueue();
         break;
+      case "peer_reconnecting":
+        peerReconnecting = true;
+        refreshStatus();
+        break;
+      case "call_resumed":
+        clearTimeout(resumeCheckTimer);
+        resumeCheckTimer = 0;
+        peerReconnecting = false;
+        callSocketReconnecting = false;
+        translatorState = "ready";
+        translatorDetail = "";
+        activeCallId = msg.call_id;
+        if (msg.peer && msg.peer.username) {
+          peerName = `@${msg.peer.username}`;
+          callPeerName.textContent = peerName;
+          callPeerAvatar.textContent = getInitials(msg.peer.username);
+        }
+        showStage("call");
+        refreshStatus();
+        if (!captureCtx) {
+          try {
+            await startMicCapture();
+          } catch (err) {
+            showError(`Microphone error: ${err.message}`);
+          }
+        }
+        break;
+      case "translator_status":
+        if (!msg.who || msg.who === "self") {
+          translatorState = msg.state || "ready";
+          translatorDetail = msg.detail || "";
+          refreshStatus();
+        }
+        break;
       case "error":
         showError(msg.message);
         break;
@@ -1775,6 +1923,14 @@ function connectUserSocket() {
 
   socket.onclose = () => {
     if (ws !== socket) return;
+    stopWsHeartbeat();
+    if (!appView.hidden && activeCallId) {
+      callSocketReconnecting = true;
+      setConnStatus("connecting", "Reconnecting…");
+      refreshStatus();
+      scheduleReconnect();
+      return;
+    }
     resetCallUi();
     if (!appView.hidden) {
       setConnStatus("connecting", "Reconnecting…");

@@ -386,6 +386,8 @@ class FreeTranslationSession:
         username: str = "anonymous",
         limiter: AILimiter | None = None,
         voice_name: str = DEFAULT_VOICE,
+        on_status: Callable[[str, str], Awaitable[None]] | None = None,
+        **_ignored,
     ) -> None:
         self.source_language_code = source_language_code
         self.target_language_code = target_language_code
@@ -397,6 +399,7 @@ class FreeTranslationSession:
         self._on_event = on_event
         self._on_interrupted = on_interrupted
         self._on_error = on_error
+        self._on_status = on_status
 
         self._audio_queue: asyncio.Queue[bytes | None] = asyncio.Queue()
         self._task: asyncio.Task[None] | None = None
@@ -426,10 +429,26 @@ class FreeTranslationSession:
         self._running = True
         self._task = asyncio.create_task(self._run())
         self._ensure_dg()
+        if self._on_status is not None:
+            asyncio.create_task(self._notify_status("ready", ""))
+
+    async def _notify_status(self, state: str, detail: str = "") -> None:
+        if self._on_status is not None and self._running:
+            try:
+                await self._on_status(state, detail)
+            except Exception:
+                logger.debug("status delivery failed", exc_info=True)
 
     async def send_audio(self, pcm_bytes: bytes) -> None:
-        if self._running:
-            self._audio_queue.put_nowait(pcm_bytes)
+        if not self._running:
+            return
+        q = self._audio_queue
+        while q.qsize() >= 160:
+            try:
+                q.get_nowait()
+            except asyncio.QueueEmpty:
+                break
+        q.put_nowait(pcm_bytes)
 
     def abort_phrase(self) -> None:
         """Discards the phrase currently being captured (used when someone else holds the floor)."""

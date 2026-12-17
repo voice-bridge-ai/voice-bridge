@@ -56,8 +56,8 @@ class LimitConfig:
     min_turn_interval_ms: int = 300
     provider_cooldown_seconds: float = 45.0
     ws_control_rpm: int = 60
-    max_audio_bytes_per_sec: int = 48000
-    max_audio_burst_bytes: int = 65536
+    max_audio_bytes_per_sec: int = 64000
+    max_audio_burst_bytes: int = 96000
     max_audio_frame_bytes: int = 65536
 
     @classmethod
@@ -74,8 +74,8 @@ class LimitConfig:
             min_turn_interval_ms=_env_int("AI_MIN_TURN_INTERVAL_MS", 300),
             provider_cooldown_seconds=_env_float("AI_PROVIDER_COOLDOWN_SECONDS", 45.0),
             ws_control_rpm=_env_int("AI_MAX_WS_CONTROL_RPM", 60),
-            max_audio_bytes_per_sec=_env_int("AI_MAX_AUDIO_BYTES_PER_SEC", 48000),
-            max_audio_burst_bytes=_env_int("AI_MAX_AUDIO_BURST_BYTES", 65536),
+            max_audio_bytes_per_sec=_env_int("AI_MAX_AUDIO_BYTES_PER_SEC", 64000),
+            max_audio_burst_bytes=_env_int("AI_MAX_AUDIO_BURST_BYTES", 96000),
             max_audio_frame_bytes=_env_int("AI_MAX_AUDIO_FRAME_BYTES", 65536),
         )
 
