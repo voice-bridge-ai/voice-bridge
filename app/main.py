@@ -249,6 +249,7 @@ class CallCoordinator:
                             "type": "call_resumed",
                             "call_id": held_call_id,
                             "provider": provider,
+                            "peer_reconnecting": False,
                             "peer": {
                                 "username": other.username,
                                 "display_name": other.display_name,
@@ -257,6 +258,21 @@ class CallCoordinator:
                             },
                         },
                     )
+            elif self._disconnected_in_call.get(peer_name) == held_call_id:
+                session.active_call_id = held_call_id
+                session.is_muted = False
+                await self._send_json(
+                    session.websocket,
+                    {
+                        "type": "call_resumed",
+                        "call_id": held_call_id,
+                        "peer_reconnecting": True,
+                        "peer": {
+                            "username": peer_name,
+                            "display_name": peer_name,
+                        },
+                    },
+                )
 
         await self.send_requests_to(session.username)
         await self.broadcast_contacts()
@@ -299,19 +315,22 @@ class CallCoordinator:
                 else None
             )
             peer = self.online.get(peer_name) if peer_name else None
-            if allow_grace and active and peer and CALL_RECONNECT_GRACE_SECONDS > 0:
+            peer_in_grace = bool(peer_name and self._disconnected_in_call.get(peer_name) == call_id)
+            if allow_grace and active and (peer or peer_in_grace) and CALL_RECONNECT_GRACE_SECONDS > 0:
                 await self._close_translator(session)
-                await self._close_translator(peer)
+                if peer:
+                    await self._close_translator(peer)
                 self._disconnected_in_call[session.username] = call_id
-                await self._send_json(
-                    peer.websocket,
-                    {
-                        "type": "peer_reconnecting",
-                        "call_id": call_id,
-                        "peer": session.username,
-                        "grace_seconds": int(CALL_RECONNECT_GRACE_SECONDS),
-                    },
-                )
+                if peer:
+                    await self._send_json(
+                        peer.websocket,
+                        {
+                            "type": "peer_reconnecting",
+                            "call_id": call_id,
+                            "peer": session.username,
+                            "grace_seconds": int(CALL_RECONNECT_GRACE_SECONDS),
+                        },
+                    )
                 self._cancel_reconnect_timer(session.username)
 
                 async def _expire_grace(u: str = session.username, cid: str = call_id) -> None:

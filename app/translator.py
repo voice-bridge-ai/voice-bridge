@@ -132,13 +132,14 @@ class TranslationSession:
             return
         self._running = False
         self._audio_queue.put_nowait(None)
-        if self._task:
-            self._task.cancel()
+        task = self._task
+        self._task = None
+        if task and task is not asyncio.current_task():
+            task.cancel()
             try:
-                await self._task
+                await task
             except asyncio.CancelledError:
                 pass
-            self._task = None
         if self._http:
             await self._http.aclose()
             self._http = None

@@ -250,6 +250,56 @@ class CallCoordinatorResilienceTests(unittest.IsolatedAsyncioTestCase):
 
             await self.coord.end_call("bob", call_id)
 
+    async def test_both_users_disconnect_and_resume(self) -> None:
+        alice, _ = self._make_session("alice")
+        bob, _ = self._make_session("bob")
+
+        with (
+            patch.object(app_main, "CALL_RECONNECT_GRACE_SECONDS", 0.3),
+            patch.object(app_main, "RING_TIMEOUT_SECONDS", 0),
+            patch.object(app_main.db, "get_incoming_requests", return_value=[]),
+            patch.object(app_main.db, "get_outgoing_requests", return_value=[]),
+            patch.object(app_main.db, "get_contacts", return_value=[]),
+            patch.object(app_main.db, "add_contact"),
+            patch.object(app_main.db, "log_call", return_value=4),
+            patch.object(app_main.db, "finish_call_log"),
+            patch.object(self.coord, "_start_pair_translators", return_value=None) as start_pair,
+        ):
+            await self.coord.connect_user(alice)
+            await self.coord.connect_user(bob)
+            await self.coord.start_call("alice", "bob")
+            call_id = alice.pending_call_id
+            assert call_id is not None
+            await self.coord.accept_call("bob", call_id)
+            self.assertEqual(start_pair.call_count, 1)
+
+            # Both drop within the grace period
+            await self.coord.disconnect_user(alice)
+            await self.coord.disconnect_user(bob)
+            self.assertIn(call_id, self.coord.active_calls)
+
+            # Alice reconnects first while Bob is still reconnecting
+            alice2, alice2_ws = self._make_session("alice")
+            await self.coord.connect_user(alice2)
+            self.assertEqual(alice2.active_call_id, call_id)
+            self.assertTrue(
+                any(m.get("type") == "call_resumed" and m.get("peer_reconnecting") is True for m in alice2_ws.sent_json)
+            )
+            self.assertEqual(start_pair.call_count, 1)
+
+            # Bob reconnects: both are back online, translators restart cleanly
+            bob2, bob2_ws = self._make_session("bob")
+            await self.coord.connect_user(bob2)
+            self.assertEqual(bob2.active_call_id, call_id)
+            self.assertEqual(start_pair.call_count, 2)
+            self.assertTrue(
+                any(m.get("type") == "call_resumed" and m.get("peer_reconnecting") is False for m in alice2_ws.sent_json)
+            )
+            self.assertTrue(
+                any(m.get("type") == "call_resumed" and m.get("peer_reconnecting") is False for m in bob2_ws.sent_json)
+            )
+            await self.coord.end_call("alice", call_id)
+
     async def test_mid_call_disconnect_grace_expires(self) -> None:
         alice, _ = self._make_session("alice")
         bob, bob_ws = self._make_session("bob")

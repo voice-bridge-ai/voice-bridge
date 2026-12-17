@@ -152,6 +152,7 @@ let resumeCheckTimer = 0;
 let translatorState = "ready";
 let translatorDetail = "";
 let micReacquiring = false;
+let callWakeLock = null;
 
 let landingLanguages = [];
 let showAllLandingLangs = false;
@@ -1177,7 +1178,23 @@ async function reacquireMic(reason) {
   micReacquiring = true;
   if (reason) showError(reason);
   try {
-    await switchActiveMic(selectedMicId);
+    if (micWatchdogTimer) {
+      clearTimeout(micWatchdogTimer);
+      micWatchdogTimer = 0;
+    }
+    if (workletNode) {
+      try { workletNode.disconnect(); } catch (_) {}
+      workletNode = null;
+    }
+    if (captureCtx) {
+      try { await captureCtx.close(); } catch (_) {}
+      captureCtx = null;
+    }
+    if (mediaStream) {
+      for (const t of mediaStream.getTracks()) t.stop();
+      mediaStream = null;
+    }
+    await startMicCaptureOnly();
   } catch (err) {
     showError(`Microphone error: ${formatMicError(err)}`);
   } finally {
@@ -1651,6 +1668,22 @@ function nudgeSpeakLanguage() {
   }
 }
 
+async function requestWakeLock() {
+  if (callWakeLock || !navigator.wakeLock || (!activeCallId && !inSolo)) return;
+  try {
+    callWakeLock = await navigator.wakeLock.request("screen");
+    callWakeLock.addEventListener("release", () => {
+      callWakeLock = null;
+    });
+  } catch (_) {}
+}
+
+function releaseWakeLock() {
+  if (!callWakeLock) return;
+  try { callWakeLock.release(); } catch (_) {}
+  callWakeLock = null;
+}
+
 function stopWsHeartbeat() {
   clearInterval(wsPingTimer);
   wsPingTimer = 0;
@@ -1676,6 +1709,7 @@ function startWsHeartbeat(socket) {
 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden || (!activeCallId && !inSolo)) return;
+  requestWakeLock();
   if (captureCtx && captureCtx.state === "suspended") {
     captureCtx.resume().catch(() => {});
   }
@@ -1689,6 +1723,7 @@ document.addEventListener("visibilitychange", () => {
 });
 
 function resetCallUi() {
+  releaseWakeLock();
   floorHolder = null;
   peerReconnecting = false;
   callSocketReconnecting = false;
@@ -1812,6 +1847,7 @@ function connectUserSocket() {
         setEndCallText("End call");
         startCallTimer();
         showStage("call");
+        requestWakeLock();
         showChatEmpty();
         refreshStatus();
         nudgeSpeakLanguage();
@@ -1856,6 +1892,7 @@ function connectUserSocket() {
         setEndCallText("Stop practice");
         stopCallTimer();
         showStage("call");
+        requestWakeLock();
         showChatEmpty();
         refreshStatus();
         nudgeSpeakLanguage();
@@ -1888,7 +1925,7 @@ function connectUserSocket() {
       case "call_resumed":
         clearTimeout(resumeCheckTimer);
         resumeCheckTimer = 0;
-        peerReconnecting = false;
+        peerReconnecting = Boolean(msg.peer_reconnecting);
         callSocketReconnecting = false;
         translatorState = "ready";
         translatorDetail = "";
@@ -1899,6 +1936,7 @@ function connectUserSocket() {
           callPeerAvatar.textContent = getInitials(msg.peer.username);
         }
         showStage("call");
+        requestWakeLock();
         refreshStatus();
         if (!captureCtx) {
           try {
