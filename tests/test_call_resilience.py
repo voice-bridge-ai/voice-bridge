@@ -536,6 +536,79 @@ class CallCoordinatorResilienceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(alice_sess._utt)
         self.assertTrue(any(e["utt"] == 9001 and e["stage"] == ev.DONE for e in alice_events))
 
+    async def test_translator_source_lang_resumption_and_roman_fallback(self) -> None:
+        alice, _ = self._make_session("alice")
+        bob, _ = self._make_session("bob")
+        alice.speak_lang = "ur"
+        alice.voice_name = "Charon"
+        captured: list[FakeTranslator] = []
+
+        def make_gemini(**kwargs):
+            t = FakeTranslator(**kwargs)
+            captured.append(t)
+            return t
+
+        fresh_limiter = AILimiter(LimitConfig(max_concurrent_sessions=10, user_max_concurrent_sessions=5))
+        with (
+            patch.object(app_main, "ai_limiter", fresh_limiter),
+            patch.object(app_main, "TranslationSession", side_effect=make_gemini),
+        ):
+            await self.coord._start_translator(alice, bob, "en", "gemini", "gem_key")
+
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0].kwargs.get("source_language_code"), "ur")
+        self.assertEqual(captured[0].kwargs.get("voice_name"), "Charon")
+
+        # Verify session_resumption_update handle capture & ev.DONE original text fallback when Roman fails
+        events: list[dict] = []
+
+        async def on_event(evt: dict) -> None:
+            events.append(evt)
+
+        async def noop(*_a, **_kw) -> None:
+            pass
+
+        sess = TranslationSession(
+            api_key="test-key",
+            target_language_code="en",
+            on_audio=noop,
+            on_event=on_event,
+            on_interrupted=noop,
+            on_error=noop,
+            username="alice",
+            source_language_code="ur",
+        )
+        sess._running = True
+        sess._limiter.circuit.mark_rate_limited("groq_llm", 30.0)
+
+        pkt = SimpleNamespace(
+            go_away=None,
+            session_resumption_update=SimpleNamespace(resumable=True, new_handle="handle_abc123"),
+            server_content=SimpleNamespace(
+                input_transcription=SimpleNamespace(text="السلام علیکم"),
+                output_transcription=SimpleNamespace(text="Hello."),
+                model_turn=None,
+                interrupted=False,
+                turn_complete=True,
+            ),
+        )
+
+        class _SinglePktSess:
+            def __init__(self) -> None:
+                self._n = 0
+
+            async def receive(self):
+                self._n += 1
+                if self._n == 1:
+                    yield pkt
+
+        await sess._receive_loop(_SinglePktSess())
+        self.assertEqual(sess._resumption_handle, "handle_abc123")
+        done = [e for e in events if e["stage"] == ev.DONE]
+        self.assertEqual(len(done), 1)
+        self.assertEqual(done[0].get("source_lang"), "ur")
+        self.assertEqual(done[0].get("original"), "السلام علیکم")
+
 
 if __name__ == "__main__":
     unittest.main()

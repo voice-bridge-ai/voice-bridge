@@ -1,4 +1,3 @@
-.env
 .venv/
 __pycache__/
 *.pyc
@@ -7,3 +6,5 @@ voice_bridge.db
 debug_audio/
 *.log
 *.zip
+config.bat
+node_modules

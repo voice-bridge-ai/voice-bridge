@@ -57,7 +57,7 @@ PREROLL_MS = _envf("VAD_PREROLL_MS", 300)            # audio kept from before on
 SILENCE_END_MS = _envf("VAD_SILENCE_MS", 350)        # pause that ends a phrase (lower = faster, but may split phrases)
 MIN_SPEECH_MS = _envf("VAD_MIN_SPEECH_MS", 300)      # voiced audio needed for a phrase to count (rejects clicks/breaths)
 MAX_UTTERANCE_MS = _envf("VAD_MAX_UTTERANCE_MS", 10000)  # force a flush during very long monologues
-MIN_START_RMS = _envf("VAD_MIN_RMS", 500)            # absolute floor for the speech-start threshold (int16 RMS)
+MIN_START_RMS = _envf("VAD_MIN_RMS", 320)            # absolute floor for the speech-start threshold (int16 RMS)
 NOISE_START_FACTOR = _envf("VAD_START_FACTOR", 2.8)  # speech starts at noise_floor * factor
 NOISE_STOP_FACTOR = _envf("VAD_STOP_FACTOR", 1.7)    # speech continues above noise_floor * factor (hysteresis)
 # Voice-level gate: once the speaker's normal loudness is learned, much quieter audio (other people
@@ -219,9 +219,8 @@ DEEPGRAM_MODEL = os.getenv("DEEPGRAM_MODEL", "nova-3").strip() or "nova-3"
 DG_ENDPOINTING_MS = int(_envf("DG_ENDPOINTING_MS", 600))      # pause that ends a sentence
 DG_MAX_SEGMENT_CHARS = int(_envf("DG_MAX_SEGMENT_CHARS", 160))  # force a cut in very long run-ons
 _SENTENCE_END = "।۔.?!؟"
-# Spoken Urdu is essentially Hindi, and real speech mixes in English words. In testing, Deepgram's Hindi
-# model handled that mix far better than its Urdu-script model. Set DG_URDU_AS_HINDI=0 to disable.
-DG_URDU_AS_HINDI = os.getenv("DG_URDU_AS_HINDI", "1").strip().lower() not in {"0", "false", "no", "off"}
+# Respect explicit Urdu ("ur") selection by default so spoken Urdu isn't forced into Hindi script.
+DG_URDU_AS_HINDI = os.getenv("DG_URDU_AS_HINDI", "0").strip().lower() not in {"0", "false", "no", "off"}
 
 
 def _dg_language(code: str) -> str:
@@ -612,7 +611,7 @@ class FreeTranslationSession:
 
                 if not in_speech:
                     if not loud:
-                        noise = min(1500.0, 0.95 * noise + 0.05 * rms)
+                        noise = min(650.0, 0.95 * noise + 0.05 * rms)
                         preroll.append((chunk, dur))
                         preroll_ms += dur
                         while preroll_ms > PREROLL_MS and preroll:
