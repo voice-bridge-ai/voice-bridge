@@ -139,30 +139,22 @@ class ActiveCall:
     log_id: int
 
 
-FLOOR_CONTROL = os.getenv("FLOOR_CONTROL", "0").strip().lower() in {"1", "true", "yes", "on"}
-FLOOR_TAIL_SECONDS = 0.35   # grace after the last translated audio finishes playing
-FLOOR_MAX_IDLE = 15.0       # safety: a floor with no activity this long is released
+FLOOR_CONTROL = False  # Always full-duplex: never hold either speaker's mic automatically
 RING_TIMEOUT_SECONDS = float(os.getenv("RING_TIMEOUT_SECONDS", "35"))
 CALL_RECONNECT_GRACE_SECONDS = float(os.getenv("CALL_RECONNECT_GRACE_SECONDS", "15"))
 
 
 @dataclass
 class Floor:
-    """Turn-taking for one call: whoever starts speaking first holds the floor until all of
-    their phrases are translated and finished playing for the listener."""
+    """Legacy stub preserved for test compatibility; automatic mic holding is permanently disabled."""
 
     holder: str | None = None
-    active_utts: dict[str, set[int]] = field(default_factory=dict)  # speaker -> phrases in flight
-    busy_until: float = 0.0     # monotonic time the listener finishes hearing queued audio
+    active_utts: dict[str, set[int]] = field(default_factory=dict)
+    busy_until: float = 0.0
     last_activity: float = 0.0
 
     def free_for(self, username: str) -> bool:
-        if self.holder in (None, username):
-            return True
-        now = time.monotonic()
-        if now - self.last_activity > FLOOR_MAX_IDLE:
-            return True
-        return not self.active_utts.get(self.holder) and now >= self.busy_until + FLOOR_TAIL_SECONDS
+        return True
 
 
 class CallCoordinator:
@@ -634,72 +626,16 @@ class CallCoordinator:
             },
         )
 
-    # ---- turn-taking ("floor") -------------------------------------------------------------
+    # ---- turn-taking ("floor" disabled: full-duplex always) --------------------------------
 
     def _floor_of(self, sess: UserSession) -> Floor | None:
-        if not FLOOR_CONTROL or not sess.active_call_id:
-            return None
-        return self.floors.get(sess.active_call_id)
+        return None
 
     def is_held(self, sess: UserSession) -> bool:
-        """True while the other person holds the floor, so this user's mic must be ignored."""
-        floor = self._floor_of(sess)
-        return bool(floor) and not floor.free_for(sess.username)
-
-    async def _set_holder(self, call_id: str, holder: str | None) -> None:
-        floor = self.floors.get(call_id)
-        active = self.active_calls.get(call_id)
-        if not floor or not active or floor.holder == holder:
-            return
-        floor.holder = holder
-        for name in (active.user_a, active.user_b):
-            sess = self.online.get(name)
-            if sess:
-                await self._send_json(sess.websocket, {"type": "floor", "holder": holder})
-
-    async def _release_when_idle(self, call_id: str, speaker: str) -> None:
-        """Gives the floor back once the speaker's phrases are done and their audio has played."""
-        while True:
-            floor = self.floors.get(call_id)
-            if not floor or floor.holder != speaker:
-                return
-            if floor.active_utts.get(speaker):
-                return  # speaking again; a later phrase end reschedules the release
-            wait = floor.busy_until + FLOOR_TAIL_SECONDS - time.monotonic()
-            if wait <= 0 or time.monotonic() - floor.last_activity > FLOOR_MAX_IDLE:
-                await self._set_holder(call_id, None)
-                return
-            await asyncio.sleep(min(wait, 1.0))
+        """Full-duplex mode: neither speaker's mic is ever placed on hold."""
+        return False
 
     async def _floor_filter(self, speaker: UserSession, event: dict) -> bool:
-        """Applies floor rules to a phrase event. Returns False if the event must be suppressed
-        (the speaker tried to talk over the person holding the floor)."""
-        floor = self._floor_of(speaker)
-        if floor is None:
-            return True
-        call_id = speaker.active_call_id
-        utt = event.get("utt")
-        stage = event.get("stage")
-        now = time.monotonic()
-
-        if stage == ev.LISTENING:
-            mine = floor.active_utts.setdefault(speaker.username, set())
-            if utt not in mine:
-                if not floor.free_for(speaker.username):
-                    if speaker.translator:
-                        speaker.translator.abort_phrase()
-                    return False
-                mine.add(utt)
-            floor.last_activity = now
-            await self._set_holder(call_id, speaker.username)
-        elif stage in (ev.DONE, ev.DROPPED):
-            mine = floor.active_utts.get(speaker.username, set())
-            mine.discard(utt)
-            floor.last_activity = now
-            if not mine and floor.holder == speaker.username:
-                asyncio.create_task(self._release_when_idle(call_id, speaker.username))
-        else:
-            floor.last_activity = now
         return True
 
     async def _close_translator(self, sess: UserSession) -> None:
@@ -857,6 +793,71 @@ async def get_languages() -> dict:
 @app.get("/api/voices")
 async def get_voices() -> dict:
     return {"voices": VOICE_PRESETS, "default_voice": DEFAULT_VOICE}
+
+
+_UI_I18N_CACHE: dict[str, dict[str, str]] = {}
+_UI_PLACEHOLDER_RE = re.compile(r"\{[a-zA-Z0-9_]+\}")
+
+
+class UiTranslateRequest(BaseModel):
+    lang: str
+    strings: dict[str, str]
+
+
+@app.post("/api/ui-i18n")
+async def translate_ui_strings(req: UiTranslateRequest) -> dict:
+    """Batch-translates UI labels for languages outside the pre-bundled client dictionaries."""
+    import httpx
+
+    code = (req.lang or "").strip()
+    if not code or code == "en" or code not in LANGUAGE_CODES:
+        return {"lang": code, "strings": req.strings}
+    cached = _UI_I18N_CACHE.get(code)
+    if cached and all(k in cached for k in req.strings):
+        return {"lang": code, "strings": {k: cached[k] for k in req.strings}}
+
+    keys = list(req.strings.keys())[:220]
+    vals = [str(req.strings[k])[:300] for k in keys]
+    if not keys:
+        return {"lang": code, "strings": {}}
+
+    tl = {"zh": "zh-CN", "he": "iw", "fil": "tl"}.get(code, code)
+    translated_vals: list[str] = []
+    batch_size = 30
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=4.0)) as client:
+            for start in range(0, len(vals), batch_size):
+                chunk = vals[start : start + batch_size]
+                joined = "\n".join(f"[{i}] {v}" for i, v in enumerate(chunk))
+                resp = await client.get(
+                    "https://translate.googleapis.com/translate_a/single",
+                    params={"client": "gtx", "sl": "en", "tl": tl, "dt": "t", "q": joined},
+                )
+                if resp.status_code != 200:
+                    raise HTTPException(502, "UI translation service unavailable.")
+                text = "".join(seg[0] for seg in resp.json()[0] if seg and seg[0])
+                lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+                parsed: dict[int, str] = {}
+                for ln in lines:
+                    m = re.match(r"^\[(\d+)\]\s*(.+)$", ln)
+                    if m:
+                        parsed[int(m.group(1))] = m.group(2).strip()
+                for i, orig in enumerate(chunk):
+                    cand = parsed.get(i, orig)
+                    orig_ph = set(_UI_PLACEHOLDER_RE.findall(orig))
+                    if orig_ph and orig_ph != set(_UI_PLACEHOLDER_RE.findall(cand)):
+                        cand = orig
+                    translated_vals.append(cand)
+    except HTTPException:
+        raise
+    except Exception:
+        return {"lang": code, "strings": req.strings}
+
+    out = dict(zip(keys, translated_vals))
+    if len(_UI_I18N_CACHE) >= 32:
+        _UI_I18N_CACHE.pop(next(iter(_UI_I18N_CACHE)), None)
+    _UI_I18N_CACHE[code] = out
+    return {"lang": code, "strings": out}
 
 
 async def _synthesize_voice_preview(voice_id: str) -> tuple[bytes, str]:

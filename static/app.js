@@ -130,6 +130,15 @@ const micTestStatus = document.getElementById("mic-test-status");
 const callVoiceSelect = document.getElementById("call-voice-select");
 const callVoicePreviewBtn = document.getElementById("call-voice-preview-btn");
 const callMicSelect = document.getElementById("call-mic-select");
+const sideLangQuickBtn = document.getElementById("side-lang-quick-btn");
+const sideLangSummary = document.getElementById("side-lang-summary");
+const idleSpeakSelect = document.getElementById("idle-speak-lang");
+const idleListenSelect = document.getElementById("idle-listen-lang");
+const idleSwapBtn = document.getElementById("idle-swap-btn");
+
+function t(key, vars) {
+  return window.VB_I18N ? window.VB_I18N.t(key, vars) : key;
+}
 
 const MIC_STORAGE_KEY = "vb_mic_device";
 let selectedMicId = (() => {
@@ -209,7 +218,7 @@ function renderLandingLanguages() {
   landingLangsGrid.innerHTML = "";
   const autoChip = document.createElement("span");
   autoChip.className = "lang-chip is-auto";
-  autoChip.textContent = "Auto-detect";
+  autoChip.textContent = t("auto_detect");
   landingLangsGrid.appendChild(autoChip);
 
   const visible = showAllLandingLangs ? landingLanguages : landingLanguages.slice(0, 14);
@@ -222,7 +231,9 @@ function renderLandingLanguages() {
   if (toggleLangsBtn) {
     const total = landingLanguages.length;
     toggleLangsBtn.hidden = total <= 14;
-    toggleLangsBtn.textContent = showAllLandingLangs ? "Show fewer" : `Show all ${total} languages`;
+    toggleLangsBtn.textContent = showAllLandingLangs
+      ? t("langs_show_less")
+      : t("langs_show_all", { n: total });
   }
 }
 
@@ -231,21 +242,27 @@ const SPK_BAR_WEIGHTS = [0.45, 0.78, 1.0, 0.88, 0.64, 0.42];
 const PHONE_ICON_SVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.11 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>`;
 
 function formatLangName(code) {
-  if (!code || code === "auto") return "Auto-detect";
+  if (!code || code === "auto") return t("auto_detect");
   return languageNames[code] || code;
 }
 
-function setConnStatus(state, label) {
+let lastConnState = "connecting";
+let lastConnKey = "conn_connecting";
+
+function setConnStatus(state, labelKey) {
+  lastConnState = state;
+  lastConnKey = labelKey || "conn_connecting";
   if (connStatus) connStatus.dataset.state = state;
-  if (connStatusText) connStatusText.textContent = label;
+  if (connStatusText) connStatusText.textContent = t(lastConnKey);
 }
 
 function setMuteUi(muted) {
   muteBtn.classList.toggle("is-muted", muted);
-  if (muteLabel) muteLabel.textContent = muted ? "Muted" : "Mute";
-  else muteBtn.textContent = muted ? "Muted" : "Mute";
-  muteBtn.setAttribute("aria-label", muted ? "Unmute microphone" : "Mute microphone");
-  muteBtn.setAttribute("title", muted ? "Unmute microphone (M)" : "Mute microphone (M)");
+  const label = muted ? t("muted") : t("mute");
+  if (muteLabel) muteLabel.textContent = label;
+  else muteBtn.textContent = label;
+  muteBtn.setAttribute("aria-label", label);
+  muteBtn.setAttribute("title", `${label} (M)`);
   if (muteIconOn) muteIconOn.style.display = muted ? "none" : "block";
   if (muteIconOff) muteIconOff.style.display = muted ? "block" : "none";
   if (muted) animateWave(micWave, 0);
@@ -332,9 +349,11 @@ function showChatEmpty() {
         <line x1="12" y1="19" x2="12" y2="22"/>
       </svg>
     </div>
-    <div class="chat-empty-title">${inSolo ? "Speak to test" : "Speak naturally"}</div>
-    <div class="chat-empty-sub">${inSolo ? "Translated audio plays back cleanly." : "Live voice and captions appear here."}</div>
+    <div class="chat-empty-title"></div>
+    <div class="chat-empty-sub"></div>
   `;
+  box.querySelector(".chat-empty-title").textContent = inSolo ? t("chat_empty_solo") : t("chat_empty_call");
+  box.querySelector(".chat-empty-sub").textContent = inSolo ? t("chat_empty_solo_sub") : t("chat_empty_call_sub");
   transcriptLog.appendChild(box);
 }
 
@@ -357,6 +376,9 @@ let inSolo = false;
 let languageNames = {};
 let searchTimer = null;
 let cachedContacts = [];
+let lastRequests = { incoming: [], outgoing: [] };
+let lastCallHistory = [];
+let cachedVoices = [];
 
 let captureCtx = null;
 let playbackCtx = null;
@@ -415,7 +437,7 @@ async function api(path, options = {}) {
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
   if (res.status === 401 && authToken) {
-    signOut("Session expired. Please sign in again.");
+    signOut(t("err_session_exp"));
   }
   return res;
 }
@@ -492,7 +514,7 @@ function switchAuthTab(mode) {
   authTabRegister.classList.toggle("active", isReg);
   if (authUsernameHint) authUsernameHint.hidden = !isReg;
   authPin.setAttribute("autocomplete", isReg ? "new-password" : "current-password");
-  authSubmitBtn.textContent = isReg ? "Create account" : "Sign in";
+  authSubmitBtn.textContent = isReg ? t("auth_tab_up") : t("auth_tab_in");
   updatePasswordStrength();
 }
 
@@ -529,19 +551,19 @@ function updatePasswordStrength() {
   if (/[^a-zA-Z0-9]/.test(val)) score += 1;
 
   let level = 1;
-  let label = "Weak";
+  let label = t("pw_weak");
   if (val.length < 8) {
     level = 1;
-    label = "Too short";
+    label = t("pw_short");
   } else if (score <= 2) {
     level = 2;
-    label = "Fair";
+    label = t("pw_fair");
   } else if (score === 3) {
     level = 3;
-    label = "Good";
+    label = t("pw_good");
   } else {
     level = 4;
-    label = "Strong";
+    label = t("pw_strong");
   }
   pwStrengthBox.dataset.level = String(level);
   pwStrengthLabel.textContent = label;
@@ -631,16 +653,16 @@ function chipLabel(u) {
   const self = u.who === "self";
   switch (u.display) {
     case "listening":
-      return "Speaking…";
+      return t("chip_speaking");
     case "transcribing":
     case "translating":
-      return "Translating…";
+      return t("chip_translating");
     case "playing":
-      if (u.passthrough) return "Live audio";
-      return "Playing…";
+      if (u.passthrough) return t("chip_live");
+      return t("chip_playing");
     case "finished":
-      if (u.passthrough) return "Live audio";
-      return self ? "Delivered" : "Heard";
+      if (u.passthrough) return t("chip_live");
+      return self ? t("chip_delivered") : t("chip_heard");
     default:
       return "";
   }
@@ -649,15 +671,15 @@ function chipLabel(u) {
 function renderTurn(u) {
   const self = u.who === "self";
   const tgt = languageNames[u.target_lang] || u.target_lang || "";
-  const src = languageNames[u.source_lang] || "Original";
+  const src = languageNames[u.source_lang] || "";
   u.el.dataset.stage = u.display;
   u.chip.textContent = chipLabel(u);
 
   const time = new Date(u.startedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const lat = u.latency_ms ? ` · ${(u.latency_ms / 1000).toFixed(1)}s` : "";
-  const t = u.timings;
-  const dbg = DEBUG && t ? ` [stt ${t.stt_ms} · tr ${t.translate_ms} · tts ${t.tts_ms}ms]` : "";
-  u.who_el.textContent = `${self ? "You" : u.name} · ${time}${lat}${dbg}`;
+  const t_dbg = u.timings;
+  const dbg = DEBUG && t_dbg ? ` [stt ${t_dbg.stt_ms} · tr ${t_dbg.translate_ms} · tts ${t_dbg.tts_ms}ms]` : "";
+  u.who_el.textContent = `${self ? t("you") : u.name} · ${time}${lat}${dbg}`;
 
   let main = "";
   let sub = "";
@@ -786,7 +808,7 @@ function handleTurn(m) {
 }
 
 function isHeldByPeer() {
-  return Boolean(activeCallId && floorHolder && currentUser && floorHolder !== currentUser.username);
+  return false;
 }
 
 function refreshStatus() {
@@ -800,62 +822,60 @@ function refreshStatus() {
     else if (u.display === "playing") s[u.who].playing = true;
   }
 
-  let text = "Ready";
+  let text = t("status_ready");
   let state = "idle";
   let who = "";
   if (callSocketReconnecting) {
-    text = "Reconnecting call…";
+    text = t("status_reconn_call");
     state = "reconnecting";
   } else if (peerReconnecting) {
-    text = `${peerName} reconnecting…`;
+    text = t("status_reconn_peer", { name: peerName });
     state = "reconnecting";
   } else if (translatorState === "reconnecting") {
-    text = translatorDetail || "Reconnecting translator…";
+    text = translatorDetail || t("status_reconn_tr");
     state = "reconnecting";
   } else if (translatorState === "connecting") {
-    text = translatorDetail || "Connecting translator…";
+    text = translatorDetail || t("status_conn_tr");
     state = "working";
   } else if (translatorState === "error") {
-    text = translatorDetail || "Translator unavailable";
+    text = translatorDetail || t("status_err_tr");
     state = "error";
   } else if (isMuted) {
-    text = "Mic muted";
+    text = t("status_muted");
     state = "muted";
   } else if (s.self.listening && s.remote.listening) {
-    text = "Both speaking";
+    text = t("status_both_speaking");
     state = "listening";
     who = "both";
   } else if (s.self.listening) {
-    text = "Speaking…";
+    text = t("status_you_speaking");
     state = "listening";
     who = "self";
   } else if (s.remote.listening) {
-    text = `${peerName} speaking…`;
+    text = t("status_peer_speaking", { name: peerName });
     state = "listening";
     who = "remote";
   } else if (s.remote.playing) {
-    text = `Hearing ${peerName}`;
+    text = t("status_hearing", { name: peerName });
     state = "playing";
     who = "remote";
   } else if (s.self.playing) {
-    text = `Playing to ${peerName}`;
+    text = t("status_playing_to", { name: peerName });
     state = "playing";
     who = "self";
   } else if (s.remote.working || s.self.working) {
-    text = "Translating…";
+    text = t("status_translating");
     state = "working";
     who = s.remote.working ? "remote" : "self";
   }
 
-  const held = isHeldByPeer();
-  if (held && !isMuted) text = `${text} (hold)`;
   const meterGroup = micMeter.closest(".meter-group");
   if (meterGroup) {
-    meterGroup.classList.toggle("held", held);
+    meterGroup.classList.remove("held");
     meterGroup.classList.toggle("muted-mic", isMuted);
     meterGroup.classList.toggle("speaking", !isMuted && s.self.listening);
   }
-  if (held || isMuted) {
+  if (isMuted) {
     micMeter.style.width = "0%";
     animateWave(micWave, 0);
   }
@@ -949,7 +969,7 @@ function stopVoicePreview() {
   if (previewActiveBtn) {
     previewActiveBtn.classList.remove("is-loading");
     previewActiveBtn.disabled = false;
-    previewActiveBtn.textContent = "Preview";
+    previewActiveBtn.textContent = t("listen_btn");
     previewActiveBtn = null;
   }
 }
@@ -960,7 +980,7 @@ async function playVoicePreview(voiceName, btn) {
   if (wasSame) return;
 
   previewActiveBtn = btn;
-  setButtonLoading(btn, true, "Loading...");
+  setButtonLoading(btn, true, t("loading"));
   try {
     const res = await api(`/api/voice-preview?voice=${encodeURIComponent(voiceName || defaultVoiceName)}`);
     if (!res.ok) {
@@ -976,7 +996,7 @@ async function playVoicePreview(voiceName, btn) {
     const blob = await res.blob();
     if (previewActiveBtn !== btn) return;
     setButtonLoading(btn, false);
-    btn.textContent = "Stop";
+    btn.textContent = t("stop_btn");
     previewUrl = URL.createObjectURL(blob);
     previewAudio = new Audio(previewUrl);
     previewAudio.volume = volumeSlider ? Number(volumeSlider.value) / 100 : 1;
@@ -1000,7 +1020,7 @@ function populateMicSelects(devices) {
     sel.innerHTML = "";
     const defOpt = document.createElement("option");
     defOpt.value = "";
-    defOpt.textContent = inputs.length ? "System default microphone" : "Default microphone";
+    defOpt.textContent = t("mic_default");
     sel.appendChild(defOpt);
     inputs.forEach((dev, idx) => {
       if (!dev.deviceId || dev.deviceId === "default") return;
@@ -1089,10 +1109,10 @@ function stopMicTest() {
     micTestStream = null;
   }
   if (micTestMeter) micTestMeter.style.width = "0%";
-  if (micTestBtn) micTestBtn.textContent = "Test mic";
+  if (micTestBtn) micTestBtn.textContent = t("test_mic");
   if (micTestWrap) micTestWrap.hidden = true;
   if (micTestStatus) {
-    micTestStatus.textContent = "Speak to test your microphone";
+    micTestStatus.textContent = t("mic_speak_prompt");
     micTestStatus.classList.remove("ok", "warn");
   }
 }
@@ -1106,7 +1126,7 @@ async function toggleMicTest() {
     showToast("End or mute your active call to run a standalone mic test.", "info");
     return;
   }
-  setButtonLoading(micTestBtn, true, "Opening...");
+  setButtonLoading(micTestBtn, true, t("loading"));
   try {
     micTestStream = await openMicStream(selectedMicId);
     micTestCtx = new AudioContext({ latencyHint: "interactive" });
@@ -1120,7 +1140,7 @@ async function toggleMicTest() {
     const startedAt = performance.now();
 
     setButtonLoading(micTestBtn, false);
-    micTestBtn.textContent = "Stop test";
+    micTestBtn.textContent = t("stop_test");
     if (micTestWrap) micTestWrap.hidden = false;
 
     const tick = () => {
@@ -1134,11 +1154,11 @@ async function toggleMicTest() {
       if (rms > 0.015) heardSpeech = true;
       if (micTestStatus) {
         if (heardSpeech) {
-          micTestStatus.textContent = "Microphone is working clearly.";
+          micTestStatus.textContent = t("mic_ok");
           micTestStatus.classList.add("ok");
           micTestStatus.classList.remove("warn");
         } else if (performance.now() - startedAt > 2500) {
-          micTestStatus.textContent = "No voice heard yet. Try speaking louder or picking another mic.";
+          micTestStatus.textContent = t("mic_warn");
           micTestStatus.classList.add("warn");
         }
       }
@@ -1356,8 +1376,8 @@ function renderContacts(contacts) {
   if (list.length === 0) {
     contactsList.appendChild(createEmptyState(
       `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
-      filter ? "No matching contacts" : "No contacts yet",
-      filter ? "Try a different @username or clear the search box." : "Search @username or paste a friend's Secure ID above to connect."
+      filter ? t("no_user_found", { q: filter }) : t("no_people_title"),
+      t("no_people_sub")
     ));
     return;
   }
@@ -1393,7 +1413,12 @@ function renderContacts(contacts) {
     const metaEl = document.createElement("div");
     metaEl.className = "contact-sub";
     const langLabel = formatLangName(c.speak_lang);
-    const statusLabel = { online: "Online", offline: "Offline", in_call: "In call", ringing: "Ringing" }[c.status] || c.status;
+    const statusLabel = {
+      online: t("st_online"),
+      offline: t("st_offline"),
+      in_call: t("st_in_call"),
+      ringing: t("st_ringing"),
+    }[c.status] || c.status;
     metaEl.textContent = `${langLabel} · ${statusLabel}`;
 
     info.appendChild(nameEl);
@@ -1406,7 +1431,8 @@ function renderContacts(contacts) {
       const callBtn = document.createElement("button");
       callBtn.type = "button";
       callBtn.className = "btn-primary btn-sm";
-      callBtn.innerHTML = `${PHONE_ICON_SVG}<span>Call</span>`;
+      callBtn.innerHTML = `${PHONE_ICON_SVG}<span></span>`;
+      callBtn.querySelector("span").textContent = t("call_btn");
       callBtn.disabled = Boolean(activeCallId || pendingCallId);
       callBtn.onclick = () => {
         clearError();
@@ -1424,9 +1450,10 @@ function renderContacts(contacts) {
 }
 
 function renderRequests(incoming, outgoing) {
+  lastRequests = { incoming: incoming || [], outgoing: outgoing || [] };
   requestsList.innerHTML = "";
-  const inList = incoming || [];
-  const outList = outgoing || [];
+  const inList = lastRequests.incoming;
+  const outList = lastRequests.outgoing;
 
   requestsBadge.textContent = String(inList.length);
   requestsBadge.hidden = inList.length === 0;
@@ -1434,8 +1461,8 @@ function renderRequests(incoming, outgoing) {
   if (inList.length === 0 && outList.length === 0) {
     requestsList.appendChild(createEmptyState(
       `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>`,
-      "No pending requests",
-      "Incoming and sent contact requests appear here."
+      t("no_req_title"),
+      t("no_req_sub")
     ));
     return;
   }
@@ -1443,7 +1470,7 @@ function renderRequests(incoming, outgoing) {
   if (inList.length > 0) {
     const hdr = document.createElement("div");
     hdr.className = "req-section-label";
-    hdr.textContent = "Incoming";
+    hdr.textContent = t("req_incoming");
     requestsList.appendChild(hdr);
 
     for (const req of inList) {
@@ -1466,7 +1493,7 @@ function renderRequests(incoming, outgoing) {
 
       const metaEl = document.createElement("div");
       metaEl.className = "contact-sub";
-      metaEl.textContent = `Wants to add you · ${formatLangName(req.speak_lang)}`;
+      metaEl.textContent = t("wants_add", { lang: formatLangName(req.speak_lang) });
 
       info.appendChild(nameEl);
       info.appendChild(metaEl);
@@ -1479,7 +1506,7 @@ function renderRequests(incoming, outgoing) {
       const acceptBtn = document.createElement("button");
       acceptBtn.type = "button";
       acceptBtn.className = "btn-primary btn-sm";
-      acceptBtn.textContent = "Accept";
+      acceptBtn.textContent = t("accept");
       acceptBtn.onclick = async () => {
         setButtonLoading(acceptBtn, true, "...");
         try {
@@ -1513,7 +1540,7 @@ function renderRequests(incoming, outgoing) {
       const declineBtn = document.createElement("button");
       declineBtn.type = "button";
       declineBtn.className = "btn-danger btn-sm";
-      declineBtn.textContent = "Decline";
+      declineBtn.textContent = t("decline");
       declineBtn.onclick = async () => {
         setButtonLoading(declineBtn, true, "...");
         try {
@@ -1546,7 +1573,7 @@ function renderRequests(incoming, outgoing) {
   if (outList.length > 0) {
     const hdr = document.createElement("div");
     hdr.className = "req-section-label";
-    hdr.textContent = "Sent";
+    hdr.textContent = t("req_outgoing");
     requestsList.appendChild(hdr);
 
     for (const req of outList) {
@@ -1569,7 +1596,7 @@ function renderRequests(incoming, outgoing) {
 
       const metaEl = document.createElement("div");
       metaEl.className = "contact-sub";
-      metaEl.textContent = "Request sent · Pending";
+      metaEl.textContent = t("waiting_reply");
 
       info.appendChild(nameEl);
       info.appendChild(metaEl);
@@ -1579,7 +1606,7 @@ function renderRequests(incoming, outgoing) {
       const cancelBtn = document.createElement("button");
       cancelBtn.type = "button";
       cancelBtn.className = "btn-secondary btn-sm";
-      cancelBtn.textContent = "Cancel";
+      cancelBtn.textContent = t("cancel");
       cancelBtn.onclick = async () => {
         setButtonLoading(cancelBtn, true, "...");
         await api(`/api/contact-requests/${req.id}`, { method: "DELETE" });
@@ -1592,27 +1619,20 @@ function renderRequests(incoming, outgoing) {
   }
 }
 
-async function refreshCallHistory() {
-  if (!currentUser) return;
-  renderSkeletons(callsList, 4);
-  const res = await api("/api/calls");
-  if (!res.ok) {
-    callsList.innerHTML = "";
-    return;
-  }
-  const data = await res.json();
+function renderCallHistory(calls) {
+  lastCallHistory = calls || [];
   callsList.innerHTML = "";
 
-  if (!data.calls || data.calls.length === 0) {
+  if (lastCallHistory.length === 0) {
     callsList.appendChild(createEmptyState(
       PHONE_ICON_SVG.replace('width="13" height="13"', 'width="20" height="20"'),
-      "No recent calls",
-      "Your outgoing and incoming call history shows up here."
+      t("no_calls_title"),
+      t("no_calls_sub")
     ));
     return;
   }
 
-  for (const item of data.calls) {
+  for (const item of lastCallHistory) {
     const isOutgoing = item.caller === currentUser.username;
     const other = isOutgoing ? item.callee : item.caller;
 
@@ -1636,7 +1656,13 @@ async function refreshCallHistory() {
     const metaEl = document.createElement("div");
     metaEl.className = "contact-sub";
     const when = new Date(item.started_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    metaEl.textContent = `${isOutgoing ? "Outgoing" : "Incoming"} · ${item.status} · ${when}`;
+    const stText = {
+      missed: t("call_missed"),
+      declined: t("call_declined"),
+      ringing: t("call_ringing"),
+      completed: t("call_completed"),
+    }[item.status] || item.status;
+    metaEl.textContent = `${isOutgoing ? t("dir_out") : t("dir_in")} · ${stText} · ${when}`;
 
     info.appendChild(nameEl);
     info.appendChild(metaEl);
@@ -1646,7 +1672,8 @@ async function refreshCallHistory() {
     const callBtn = document.createElement("button");
     callBtn.type = "button";
     callBtn.className = "btn-secondary btn-sm";
-    callBtn.innerHTML = `${PHONE_ICON_SVG}<span>Call</span>`;
+    callBtn.innerHTML = `${PHONE_ICON_SVG}<span></span>`;
+    callBtn.querySelector("span").textContent = t("call_btn");
     callBtn.disabled = Boolean(activeCallId || pendingCallId);
     callBtn.onclick = () => {
       clearError();
@@ -1659,12 +1686,24 @@ async function refreshCallHistory() {
   }
 }
 
+async function refreshCallHistory() {
+  if (!currentUser) return;
+  renderSkeletons(callsList, 4);
+  const res = await api("/api/calls");
+  if (!res.ok) {
+    callsList.innerHTML = "";
+    return;
+  }
+  const data = await res.json();
+  renderCallHistory(data.calls);
+}
+
 // Auto-detect often mixes up similar languages (Urdu/Hindi/Arabic...). Nudge the user to pick one.
 function nudgeSpeakLanguage() {
   const auto = callSpeakSelect.value === "auto";
   callSpeakSelect.classList.toggle("needs-attention", auto);
   if (auto) {
-    showError("Tip: set “I speak” to your language. Auto-detect mixes up similar languages (like Urdu and Hindi).");
+    showError(t("nudge_auto"));
   }
 }
 
@@ -1758,7 +1797,7 @@ function connectUserSocket() {
     ws.onclose = null;
     ws.close();
   }
-  setConnStatus("connecting", "Connecting…");
+  setConnStatus("connecting", "conn_connecting");
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
   const socket = new WebSocket(`${proto}//${window.location.host}/ws`);
   ws = socket;
@@ -1779,14 +1818,14 @@ function connectUserSocket() {
       case "auth_ok":
         reconnectAttempts = 0;
         startWsHeartbeat(socket);
-        setConnStatus("online", "Connected");
+        setConnStatus("online", "conn_online");
         if (callSocketReconnecting && activeCallId) {
           clearTimeout(resumeCheckTimer);
           resumeCheckTimer = setTimeout(() => {
             if (callSocketReconnecting && activeCallId) {
               resetCallUi();
               showStage("idle");
-              showError("Call ended: connection lost.");
+              showError(t("err_call_lost"));
             }
           }, 1500);
         }
@@ -1795,15 +1834,15 @@ function connectUserSocket() {
         lastPongAt = Date.now();
         break;
       case "auth_failed":
-        setConnStatus("offline", "Offline");
-        signOut("Session expired. Please sign in again.");
+        setConnStatus("offline", "conn_offline");
+        signOut(t("err_session_exp"));
         break;
       case "replaced":
         socket.onclose = null;
-        setConnStatus("offline", "Disconnected");
+        setConnStatus("offline", "conn_offline");
         resetCallUi();
         showStage("idle");
-        showError("You signed in on another device or tab.");
+        showError(t("err_replaced"));
         break;
       case "contacts_update":
         renderContacts(msg.contacts);
@@ -1814,15 +1853,15 @@ function connectUserSocket() {
       case "outgoing_ringing":
         pendingCallId = msg.call_id;
         outgoingAvatar.textContent = getInitials(msg.peer.username);
-        outgoingName.textContent = `@${msg.peer.username}`;
-        outgoingMeta.textContent = "Ringing…";
+        outgoingName.textContent = t("calling_who", { name: `@${msg.peer.username}` });
+        outgoingMeta.textContent = t("ringing");
         showStage("outgoing");
         break;
       case "incoming_call":
         pendingCallId = msg.call_id;
         incomingAvatar.textContent = getInitials(msg.peer.username);
-        incomingName.textContent = `@${msg.peer.username}`;
-        incomingMeta.textContent = `Speaks ${formatLangName(msg.peer.speak_lang)}`;
+        incomingName.textContent = t("is_calling", { name: `@${msg.peer.username}` });
+        incomingMeta.textContent = t("speaks_lang", { lang: formatLangName(msg.peer.speak_lang) });
         showStage("incoming");
         startRingtone();
         break;
@@ -1844,7 +1883,7 @@ function connectUserSocket() {
         callPeerAvatar.textContent = getInitials(msg.peer.username);
         callPeerName.textContent = peerName;
         callPeerMeta.textContent = `${formatLangName(mySpeakSelect.value)} → ${formatLangName(myListenSelect.value)}`;
-        setEndCallText("End call");
+        setEndCallText(t("end_call"));
         startCallTimer();
         showStage("call");
         requestWakeLock();
@@ -1878,7 +1917,7 @@ function connectUserSocket() {
       case "solo_started":
         resetTurns();
         inSolo = true;
-        peerName = "Translator";
+        peerName = t("practice_title");
         callLangDrawer.hidden = true;
         if (callLangBtn) callLangBtn.classList.remove("is-open");
         callSpeakSelect.value = mySpeakSelect.value;
@@ -1887,9 +1926,9 @@ function connectUserSocket() {
         callCleanupToggle.checked = smartCleanupToggle.checked;
         refreshMicDevices();
         callPeerAvatar.textContent = "VP";
-        callPeerName.textContent = "Voice Practice";
+        callPeerName.textContent = t("practice_title");
         callPeerMeta.textContent = `${formatLangName(mySpeakSelect.value)} → ${languageNames[msg.target_lang] || msg.target_lang}`;
-        setEndCallText("Stop practice");
+        setEndCallText(t("stop_practice"));
         stopCallTimer();
         showStage("call");
         requestWakeLock();
@@ -1912,8 +1951,6 @@ function connectUserSocket() {
         handleTurn(msg);
         break;
       case "floor":
-        floorHolder = msg.holder;
-        refreshStatus();
         break;
       case "interrupted":
         stopPlaybackQueue();
@@ -1964,30 +2001,30 @@ function connectUserSocket() {
     stopWsHeartbeat();
     if (!appView.hidden && activeCallId) {
       callSocketReconnecting = true;
-      setConnStatus("connecting", "Reconnecting…");
+      setConnStatus("connecting", "conn_connecting");
       refreshStatus();
       scheduleReconnect();
       return;
     }
     resetCallUi();
     if (!appView.hidden) {
-      setConnStatus("connecting", "Reconnecting…");
+      setConnStatus("connecting", "conn_connecting");
       showStage("idle");
-      showError("Connection lost. Reconnecting…");
+      showError(t("err_conn_lost"));
       scheduleReconnect();
     } else {
-      setConnStatus("offline", "Offline");
+      setConnStatus("offline", "conn_offline");
     }
   };
 }
 
 function updateIdleLangSummary() {
-  if (!idleLangSummary || !currentUser) return;
-  const sp = mySpeakSelect.value === "auto"
-    ? "Auto-detect"
-    : formatLangName(mySpeakSelect.value);
+  if (!currentUser) return;
+  const sp = formatLangName(mySpeakSelect.value);
   const ls = formatLangName(myListenSelect.value);
-  idleLangSummary.textContent = `Speaking: ${sp} → Hearing: ${ls}`;
+  const summary = t("side_lang_prefix", { speak: sp, hear: ls });
+  if (idleLangSummary) idleLangSummary.textContent = summary;
+  if (sideLangSummary) sideLangSummary.textContent = summary;
 }
 
 function renderHeaderIdentity(user) {
@@ -2004,6 +2041,8 @@ function enterApp(user, token) {
   renderHeaderIdentity(user);
   mySpeakSelect.value = user.speak_lang;
   myListenSelect.value = user.listen_lang;
+  if (idleSpeakSelect) idleSpeakSelect.value = user.speak_lang;
+  if (idleListenSelect) idleListenSelect.value = user.listen_lang;
   const userVoice = user.voice_name || defaultVoiceName;
   if (myVoiceSelect) myVoiceSelect.value = userVoice;
   if (callVoiceSelect) callVoiceSelect.value = userVoice;
@@ -2021,17 +2060,32 @@ function enterApp(user, token) {
   refreshCallHistory();
 }
 
+function renderVoiceOptions() {
+  for (const sel of [myVoiceSelect, callVoiceSelect].filter(Boolean)) {
+    const prev = sel.value || (currentUser && currentUser.voice_name) || defaultVoiceName;
+    sel.innerHTML = "";
+    for (const v of cachedVoices) {
+      const opt = document.createElement("option");
+      opt.value = v.id;
+      const gLabel = v.gender === "male" ? t("voice_male") : v.gender === "female" ? t("voice_female") : t("voice_auto");
+      opt.textContent = `${v.name} · ${gLabel}`;
+      sel.appendChild(opt);
+    }
+    if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
+  }
+}
+
 async function loadLanguages() {
   const res = await fetch("/api/languages");
   const data = await res.json();
 
-  const speakSelects = [mySpeakSelect, callSpeakSelect];
-  const targetSelects = [myListenSelect, callListenSelect, soloTargetSelect, drawerSoloLang];
+  const speakSelects = [mySpeakSelect, callSpeakSelect, idleSpeakSelect].filter(Boolean);
+  const targetSelects = [myListenSelect, callListenSelect, soloTargetSelect, drawerSoloLang, idleListenSelect].filter(Boolean);
 
   for (const sel of speakSelects) {
     const autoOpt = document.createElement("option");
     autoOpt.value = "auto";
-    autoOpt.textContent = "Auto-detect";
+    autoOpt.textContent = t("auto_detect");
     sel.appendChild(autoOpt);
   }
 
@@ -2045,24 +2099,19 @@ async function loadLanguages() {
       sel.appendChild(opt);
     }
   }
+  if (window.VB_I18N) {
+    window.VB_I18N.populateSelects(landingLanguages);
+    window.VB_I18N.bindSelects();
+    window.VB_I18N.applyDom();
+  }
   renderLandingLanguages();
 
   soloTargetSelect.value = "zh";
   drawerSoloLang.value = "zh";
 
   defaultVoiceName = data.default_voice || "Kore";
-  const voices = data.voices || [];
-  for (const sel of [myVoiceSelect, callVoiceSelect].filter(Boolean)) {
-    sel.innerHTML = "";
-    for (const v of voices) {
-      const opt = document.createElement("option");
-      opt.value = v.id;
-      const gLabel = v.gender === "male" ? "Male" : v.gender === "female" ? "Female" : "Adaptive";
-      opt.textContent = `${v.name} (${gLabel} - ${v.tone})`;
-      sel.appendChild(opt);
-    }
-    sel.value = (currentUser && currentUser.voice_name) || defaultVoiceName;
-  }
+  cachedVoices = data.voices || [];
+  renderVoiceOptions();
   refreshMicDevices();
 }
 
@@ -2117,8 +2166,9 @@ togglePwBtn.addEventListener("click", () => {
   authPin.type = isHidden ? "text" : "password";
   eyeOpenIcon.style.display = isHidden ? "none" : "block";
   eyeClosedIcon.style.display = isHidden ? "block" : "none";
-  togglePwBtn.setAttribute("aria-label", isHidden ? "Hide password" : "Show password");
-  togglePwBtn.setAttribute("title", isHidden ? "Hide password" : "Show password");
+  const lbl = isHidden ? t("auth_hide_pw") : t("auth_show_pw");
+  togglePwBtn.setAttribute("aria-label", lbl);
+  togglePwBtn.setAttribute("title", lbl);
 });
 
 authPin.addEventListener("input", updatePasswordStrength);
@@ -2129,14 +2179,14 @@ authSubmitBtn.addEventListener("click", async () => {
   const pin = authPin.value.trim();
 
   if (!username || !pin) {
-    showError("Enter username and password.");
+    showError(t("err_enter_creds"));
     return;
   }
 
   const endpoint = authMode === "register" ? "/api/register" : "/api/login";
   const body = { username, pin };
 
-  setButtonLoading(authSubmitBtn, true, authMode === "register" ? "Creating..." : "Signing in...");
+  setButtonLoading(authSubmitBtn, true, t("loading"));
   try {
     const res = await fetch(endpoint, {
       method: "POST",
@@ -2165,10 +2215,10 @@ async function copySecureId() {
     showError("Clipboard access denied.");
     return;
   }
-  if (copyIdLabel) copyIdLabel.textContent = "Copied";
-  showToast(`Copied ${currentUser.user_code}`, "success");
+  if (copyIdLabel) copyIdLabel.textContent = t("copied");
+  showToast(t("code_copied"), "success");
   setTimeout(() => {
-    if (copyIdLabel) copyIdLabel.textContent = "Copy";
+    if (copyIdLabel) copyIdLabel.textContent = t("copy");
   }, 1600);
 }
 
@@ -2219,11 +2269,11 @@ async function refreshAiLimits() {
     if (!res.ok) return;
     const data = await res.json();
     const u = data.user || {};
-    const rpm = u.rpm_limit > 0 ? `${u.rpm_used}/${u.rpm_limit} min` : `${u.rpm_used} min`;
-    const rpd = u.rpd_limit > 0 ? `${u.rpd_used}/${u.rpd_limit} today` : `${u.rpd_used} today`;
+    const rpm = u.rpm_limit > 0 ? `${u.rpm_used}/${u.rpm_limit}` : `${u.rpm_used}`;
+    const rpd = u.rpd_limit > 0 ? `${u.rpd_used}/${u.rpd_limit}` : `${u.rpd_used}`;
     const cd = Object.keys(data.provider_cooldowns || {});
     const cdTag = cd.length ? ` · cooling: ${cd.join(", ")}` : "";
-    aiLimitsText.textContent = `AI usage: ${rpm} · ${rpd}${cdTag}`;
+    aiLimitsText.textContent = t("usage_summary", { rpd, rpm }) + cdTag;
     if (aiLimitsCard) aiLimitsCard.classList.remove("is-empty");
     if (aiLimitsBar) {
       const ratio = u.rpd_limit > 0 ? Math.min(1, Number(u.rpd_used || 0) / u.rpd_limit) : 0;
@@ -2275,14 +2325,14 @@ saveNameBtn.addEventListener("click", async () => {
   if (!currentUser) return;
   const newUsername = editNameInput.value.trim().toLowerCase().replace(/^@+/, "");
   if (!newUsername) {
-    showError("Enter a username.");
+    showError(t("err_enter_name"));
     return;
   }
   if (newUsername === currentUser.username) {
-    showError("That is already your current username.");
+    showError(t("err_same_name"));
     return;
   }
-  setButtonLoading(saveNameBtn, true, "Saving");
+  setButtonLoading(saveNameBtn, true, t("saving"));
   try {
     const res = await api("/api/profile", {
       method: "PATCH",
@@ -2312,7 +2362,7 @@ saveNameBtn.addEventListener("click", async () => {
       saveSession();
       renderHeaderIdentity(currentUser);
       editNameBar.hidden = true;
-      showToast(`Username changed to @${currentUser.username}.`, "success");
+      showToast(t("toast_name_saved", { name: currentUser.username }), "success");
     }
   } catch (err) {
     showError(`Network error: ${err.message}`);
@@ -2370,7 +2420,7 @@ async function runUserSearch(query) {
 
       const metaEl = document.createElement("div");
       metaEl.className = "contact-sub";
-      metaEl.textContent = `Speaks ${languageNames[u.speak_lang] || u.speak_lang}`;
+      metaEl.textContent = formatLangName(u.speak_lang);
 
       info.appendChild(nameEl);
       info.appendChild(metaEl);
@@ -2383,22 +2433,22 @@ async function runUserSearch(query) {
 
       if (u.relation === "contact") {
         btn.className += " btn-secondary";
-        btn.textContent = "In contacts";
+        btn.textContent = t("in_contacts");
         btn.disabled = true;
       } else if (u.relation === "outgoing_pending") {
         btn.className += " btn-secondary";
-        btn.textContent = "Requested";
+        btn.textContent = t("requested");
         btn.disabled = true;
       } else if (u.relation === "incoming_pending") {
         btn.className += " btn-primary";
-        btn.textContent = "Accept";
+        btn.textContent = t("accept");
         btn.onclick = () => {
           sideTabRequests.click();
           searchResults.hidden = true;
         };
       } else {
         btn.className += " btn-primary";
-        btn.textContent = "Add";
+        btn.textContent = t("add_btn");
         btn.onclick = async () => {
           setButtonLoading(btn, true, "...");
           const r = await api("/api/contact-requests", {
@@ -2408,9 +2458,9 @@ async function runUserSearch(query) {
           if (r.ok) {
             btn.classList.remove("is-loading", "btn-primary");
             btn.classList.add("btn-secondary");
-            btn.textContent = "Requested";
+            btn.textContent = t("requested");
             btn.disabled = true;
-            showToast(`Contact request sent to @${u.username}.`, "success");
+            showToast(t("toast_req_sent", { name: u.username }), "success");
           } else {
             const err = await r.json();
             showError(err.detail || "Could not send request.");
@@ -2528,17 +2578,27 @@ volumeSlider.addEventListener("input", () => {
 
 function sendLangConfig(source = "sidebar") {
   if (!currentUser) return;
+  let speakVal = mySpeakSelect.value;
+  let listenVal = myListenSelect.value;
   if (source === "call") {
-    mySpeakSelect.value = callSpeakSelect.value;
-    myListenSelect.value = callListenSelect.value;
+    speakVal = callSpeakSelect.value;
+    listenVal = callListenSelect.value;
     smartCleanupToggle.checked = callCleanupToggle.checked;
     if (myVoiceSelect && callVoiceSelect) myVoiceSelect.value = callVoiceSelect.value;
+  } else if (source === "idle" && idleSpeakSelect && idleListenSelect) {
+    speakVal = idleSpeakSelect.value;
+    listenVal = idleListenSelect.value;
   } else {
-    callSpeakSelect.value = mySpeakSelect.value;
-    callListenSelect.value = myListenSelect.value;
     callCleanupToggle.checked = smartCleanupToggle.checked;
     if (callVoiceSelect && myVoiceSelect) callVoiceSelect.value = myVoiceSelect.value;
   }
+
+  mySpeakSelect.value = speakVal;
+  myListenSelect.value = listenVal;
+  callSpeakSelect.value = speakVal;
+  callListenSelect.value = listenVal;
+  if (idleSpeakSelect) idleSpeakSelect.value = speakVal;
+  if (idleListenSelect) idleListenSelect.value = listenVal;
 
   currentUser.speak_lang = mySpeakSelect.value;
   currentUser.listen_lang = myListenSelect.value;
@@ -2566,6 +2626,8 @@ function sendLangConfig(source = "sidebar") {
 
 mySpeakSelect.addEventListener("change", () => sendLangConfig("sidebar"));
 myListenSelect.addEventListener("change", () => sendLangConfig("sidebar"));
+if (idleSpeakSelect) idleSpeakSelect.addEventListener("change", () => sendLangConfig("idle"));
+if (idleListenSelect) idleListenSelect.addEventListener("change", () => sendLangConfig("idle"));
 smartCleanupToggle.addEventListener("change", () => sendLangConfig("sidebar"));
 if (myVoiceSelect) myVoiceSelect.addEventListener("change", () => sendLangConfig("sidebar"));
 if (myVoicePreviewBtn && myVoiceSelect) {
@@ -2590,7 +2652,7 @@ if (micTestBtn) {
     } else if (captureCtx) {
       try {
         await restartMicStream();
-        showToast("Switched microphone.", "success");
+        showToast(t("toast_mic_switched"), "success");
       } catch (err) {
         showError(formatMicError(err));
       }
@@ -2613,35 +2675,33 @@ callSpeakSelect.addEventListener("change", () => {
 callListenSelect.addEventListener("change", () => sendLangConfig("call"));
 callCleanupToggle.addEventListener("change", () => sendLangConfig("call"));
 
-mySwapBtn.addEventListener("click", () => {
-  if (mySpeakSelect.value === "auto") return;
-  const prev = mySpeakSelect.value;
-  mySpeakSelect.value = myListenSelect.value;
-  myListenSelect.value = prev;
+function runSwapAnimation(btn, speakSel, listenSel, source) {
+  if (!speakSel || !listenSel || speakSel.value === "auto") return;
+  const prev = speakSel.value;
+  speakSel.value = listenSel.value;
+  listenSel.value = prev;
+  btn.classList.toggle("flipped");
+  speakSel.classList.remove("swapped");
+  listenSel.classList.remove("swapped");
+  void speakSel.offsetWidth;
+  speakSel.classList.add("swapped");
+  listenSel.classList.add("swapped");
+  sendLangConfig(source);
+}
 
-  mySwapBtn.classList.toggle("flipped");
-  mySpeakSelect.classList.remove("swapped");
-  myListenSelect.classList.remove("swapped");
-  void mySpeakSelect.offsetWidth;
-  mySpeakSelect.classList.add("swapped");
-  myListenSelect.classList.add("swapped");
-  sendLangConfig("sidebar");
-});
-
-callSwapBtn.addEventListener("click", () => {
-  if (callSpeakSelect.value === "auto") return;
-  const prev = callSpeakSelect.value;
-  callSpeakSelect.value = callListenSelect.value;
-  callListenSelect.value = prev;
-
-  callSwapBtn.classList.toggle("flipped");
-  callSpeakSelect.classList.remove("swapped");
-  callListenSelect.classList.remove("swapped");
-  void callSpeakSelect.offsetWidth;
-  callSpeakSelect.classList.add("swapped");
-  callListenSelect.classList.add("swapped");
-  sendLangConfig("call");
-});
+mySwapBtn.addEventListener("click", () => runSwapAnimation(mySwapBtn, mySpeakSelect, myListenSelect, "sidebar"));
+callSwapBtn.addEventListener("click", () => runSwapAnimation(callSwapBtn, callSpeakSelect, callListenSelect, "call"));
+if (idleSwapBtn) {
+  idleSwapBtn.addEventListener("click", () => runSwapAnimation(idleSwapBtn, idleSpeakSelect, idleListenSelect, "idle"));
+}
+if (sideLangQuickBtn) {
+  sideLangQuickBtn.addEventListener("click", () => {
+    settingsDrawer.hidden = false;
+    editNameBar.hidden = true;
+    refreshAiLimits();
+    refreshMicDevices();
+  });
+}
 
 clearBtn.addEventListener("click", () => {
   transcriptLog.innerHTML = "";
@@ -2690,6 +2750,34 @@ document.addEventListener("keydown", (e) => {
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/static/sw.js").catch(() => {});
+}
+
+if (window.VB_I18N) {
+  window.VB_I18N.onChange(() => {
+    for (const sel of [mySpeakSelect, callSpeakSelect, idleSpeakSelect].filter(Boolean)) {
+      const autoOpt = sel.querySelector('option[value="auto"]');
+      if (autoOpt) autoOpt.textContent = t("auto_detect");
+    }
+    renderLandingLanguages();
+    renderVoiceOptions();
+    authSubmitBtn.textContent = authMode === "register" ? t("auth_tab_up") : t("auth_tab_in");
+    if (micTestBtn) micTestBtn.textContent = micTestStream ? t("stop_test") : t("test_mic");
+    updatePasswordStrength();
+    setConnStatus(lastConnState, lastConnKey);
+    setMuteUi(isMuted);
+    if (inSolo) setEndCallText(t("stop_practice"));
+    else if (activeCallId) setEndCallText(t("end_call"));
+    if (currentUser) {
+      updateIdleLangSummary();
+      updateUsernameDrawerState();
+      renderContacts(cachedContacts);
+      renderRequests(lastRequests.incoming, lastRequests.outgoing);
+      renderCallHistory(lastCallHistory);
+      refreshStatus();
+      showChatEmpty();
+      refreshMicDevices();
+    }
+  });
 }
 
 (async () => {

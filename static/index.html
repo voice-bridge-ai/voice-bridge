@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -34,18 +34,26 @@
         <a href="#top" class="landing-brand">
           <img src="/static/logo.svg" alt="VoiceBridge" class="landing-nav-logo">
           <span class="landing-brand-name">VoiceBridge</span>
-          <span class="landing-beta-tag">Live</span>
+          <span class="landing-beta-tag" data-i18n="brand_live">Live</span>
         </a>
 
         <nav class="landing-links" aria-label="Product sections">
-          <a href="#how-it-works">How it works</a>
-          <a href="#features">Features</a>
-          <a href="#languages">Languages</a>
+          <a href="#how-it-works" data-i18n="nav_how">How it works</a>
+          <a href="#features" data-i18n="nav_features">Features</a>
+          <a href="#languages" data-i18n="nav_languages">Languages</a>
         </nav>
 
         <div class="landing-nav-actions">
-          <button id="nav-signin-btn" type="button" class="btn-ghost btn-sm">Sign in</button>
-          <button id="nav-getstarted-btn" type="button" class="btn-primary btn-sm">Get started</button>
+          <label class="ui-lang-pill" data-i18n-title="ui_lang_label" title="App language">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"/>
+              <line x1="2" y1="12" x2="22" y2="12"/>
+              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+            </svg>
+            <select id="landing-ui-lang" data-ui-lang-select="1" data-i18n-aria="ui_lang_label" aria-label="App language"></select>
+          </label>
+          <button id="nav-signin-btn" type="button" class="btn-ghost btn-sm" data-i18n="nav_signin">Sign in</button>
+          <button id="nav-getstarted-btn" type="button" class="btn-primary btn-sm" data-i18n="nav_start">Start free</button>
         </div>
       </div>
     </header>
@@ -56,45 +64,45 @@
         <div class="hero-copy">
           <div class="ready-pill hero-eyebrow">
             <span class="conn-dot"></span>
-            <span>39 languages · Live browser voice calls</span>
+            <span data-i18n="hero_pill">39 languages · Voice calls in your language</span>
           </div>
 
           <h1 class="hero-heading">
-            Speak your language.<br>
-            <span class="hero-accent">They hear theirs, live.</span>
+            <span data-i18n="hero_h1_top">Speak your language.</span><br>
+            <span class="hero-accent" data-i18n="hero_h1_acc">They hear theirs.</span>
           </h1>
 
-          <p class="hero-lead">
-            Call anyone in your contacts just like a normal phone call. VoiceBridge listens as you speak, cleans up noise, translates your words in real time, and speaks back in your listener's language with synced captions.
+          <p class="hero-lead" data-i18n="hero_lead">
+            Call anyone just like WhatsApp. You talk in your own language, and the other person hears it in theirs right away.
           </p>
 
           <div class="hero-cta-row">
-            <button id="hero-start-btn" type="button" class="btn-primary">Create free account</button>
-            <a href="#how-it-works" class="btn-link-outline">See how a call works</a>
+            <button id="hero-start-btn" type="button" class="btn-primary" data-i18n="hero_cta">Create free account</button>
+            <a href="#how-it-works" class="btn-link-outline" data-i18n="hero_how_btn">See how it works</a>
           </div>
 
           <ul class="hero-checks">
             <li>
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-              <span>Direct 1-to-1 voice calling</span>
+              <span data-i18n="hero_chk1">Simple 1-on-1 voice calls</span>
             </li>
             <li>
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-              <span>No downloads, runs in browser</span>
+              <span data-i18n="hero_chk2">Works right in your browser</span>
             </li>
             <li>
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-              <span>Solo Voice Practice included</span>
+              <span data-i18n="hero_chk3">Talk freely at the same time</span>
             </li>
           </ul>
 
           <!-- INTERACTIVE LIVE CALL PREVIEW -->
           <div class="demo-stage" aria-label="Interactive call preview">
             <div class="demo-tabs" role="tablist" aria-label="Sample language pairs">
-              <button type="button" class="demo-tab active" data-demo="ur-en" role="tab" aria-selected="true">Urdu to English</button>
-              <button type="button" class="demo-tab" data-demo="es-ja" role="tab" aria-selected="false">Spanish to Japanese</button>
-              <button type="button" class="demo-tab" data-demo="ar-fr" role="tab" aria-selected="false">Arabic to French</button>
-              <button type="button" class="demo-tab" data-demo="zh-de" role="tab" aria-selected="false">Mandarin to German</button>
+              <button type="button" class="demo-tab active" data-demo="ur-en" data-i18n="demo_tab_ur_en" role="tab" aria-selected="true">Urdu to English</button>
+              <button type="button" class="demo-tab" data-demo="es-ja" data-i18n="demo_tab_es_ja" role="tab" aria-selected="false">Spanish to Japanese</button>
+              <button type="button" class="demo-tab" data-demo="ar-fr" data-i18n="demo_tab_ar_fr" role="tab" aria-selected="false">Arabic to French</button>
+              <button type="button" class="demo-tab" data-demo="zh-de" data-i18n="demo_tab_zh_de" role="tab" aria-selected="false">Chinese to German</button>
             </div>
 
             <div class="demo-window">
@@ -108,7 +116,7 @@
                 </div>
                 <span class="demo-live-pill">
                   <span class="conn-dot"></span>
-                  <span>Live · 00:18</span>
+                  <span data-i18n="demo_live">Live · 00:18</span>
                 </span>
               </div>
 
@@ -116,7 +124,7 @@
                 <div class="demo-bubble self">
                   <div class="demo-bubble-meta">
                     <span id="demo-src-label">You spoke (Urdu)</span>
-                    <span class="demo-stage-tag">Translated</span>
+                    <span class="demo-stage-tag" data-i18n="chip_delivered">Sent</span>
                   </div>
                   <div id="demo-src-text" class="demo-bubble-main">Assalam-o-Alaikum, kya aap call par aawaaz saaf sun rahe hain?</div>
                   <div id="demo-src-sub" class="demo-bubble-orig">Heard as: Hello, can you hear my voice clearly on the call?</div>
@@ -125,7 +133,7 @@
                 <div class="demo-bubble remote">
                   <div class="demo-bubble-meta">
                     <span id="demo-dst-label">@ahmed spoke (English)</span>
-                    <span class="demo-stage-tag playing">Voice playback</span>
+                    <span class="demo-stage-tag playing" data-i18n="demo_wave">Translated voice</span>
                   </div>
                   <div id="demo-dst-text" class="demo-bubble-main">Yes, crystal clear! Ready to go over the project timeline whenever you are.</div>
                   <div id="demo-dst-sub" class="demo-bubble-orig">Original: Yes, crystal clear! Ready to review the project timeline.</div>
@@ -133,12 +141,12 @@
               </div>
 
               <div class="demo-wave-bar">
-                <span class="demo-wave-caption">Synthesized speech</span>
+                <span class="demo-wave-caption" data-i18n="demo_wave">Translated voice</span>
                 <div class="voice-wave demo-eq" aria-hidden="true">
                   <span></span><span></span><span></span><span></span><span></span><span></span>
                   <span></span><span></span><span></span><span></span><span></span><span></span>
                 </div>
-                <span id="demo-latency" class="demo-wave-stat">Real-time audio</span>
+                <span id="demo-latency" class="demo-wave-stat" data-i18n="demo_real">Instant audio</span>
               </div>
             </div>
           </div>
@@ -149,26 +157,26 @@
           <section class="auth-card">
             <div class="auth-brand">
               <img src="/static/logo.svg" alt="VoiceBridge" class="auth-logo">
-              <h2 class="auth-title">Start talking across languages</h2>
-              <p class="auth-subtitle">Sign in to your contacts or claim a unique @username in seconds.</p>
+              <h2 class="auth-title" data-i18n="auth_title">Start talking in seconds</h2>
+              <p class="auth-subtitle" data-i18n="auth_sub">Sign in or make a free account to call anyone.</p>
             </div>
 
             <div class="seg-tabs">
-              <button id="auth-tab-login" type="button" class="seg-btn active">Sign in</button>
-              <button id="auth-tab-register" type="button" class="seg-btn">Create account</button>
+              <button id="auth-tab-login" type="button" class="seg-btn active" data-i18n="auth_tab_in">Sign in</button>
+              <button id="auth-tab-register" type="button" class="seg-btn" data-i18n="auth_tab_up">Create account</button>
             </div>
 
             <div class="field">
-              <label for="auth-username">Username</label>
+              <label for="auth-username" data-i18n="auth_user_lbl">Your name</label>
               <input id="auth-username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false">
-              <span id="auth-username-hint" class="field-hint" hidden>Unique handle (2-24 chars: letters, numbers, . _ -). Protected by a 7-day change cooldown.</span>
+              <span id="auth-username-hint" class="field-hint" hidden data-i18n="auth_user_hint">Pick a short name with no spaces (like ahmed12).</span>
             </div>
 
             <div class="field">
-              <label for="auth-pin">Password</label>
+              <label for="auth-pin" data-i18n="auth_pw_lbl">Password</label>
               <div class="password-wrap">
                 <input id="auth-pin" type="password" autocomplete="current-password">
-                <button id="toggle-pw-btn" type="button" class="pw-eye-btn" aria-label="Show password" title="Show password">
+                <button id="toggle-pw-btn" type="button" class="pw-eye-btn" data-i18n-aria="auth_show_pw" data-i18n-title="auth_show_pw" aria-label="Show password" title="Show password">
                   <svg id="eye-open-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/>
                     <circle cx="12" cy="12" r="3"/>
@@ -189,11 +197,11 @@
               </div>
             </div>
 
-            <button id="auth-submit-btn" type="button" class="btn-primary btn-block">Sign in</button>
+            <button id="auth-submit-btn" type="button" class="btn-primary btn-block" data-i18n="auth_tab_in">Sign in</button>
 
             <div class="auth-footnote">
               <span class="conn-dot"></span>
-              <span>Free @username, private Secure ID, and Solo Practice</span>
+              <span data-i18n="auth_foot">Free calls · Easy setup · 39 languages</span>
             </div>
           </section>
         </aside>
@@ -202,28 +210,28 @@
       <!-- HOW IT WORKS -->
       <section id="how-it-works" class="landing-section">
         <div class="section-head">
-          <span class="section-eyebrow">How it works</span>
-          <h2 class="section-title">From hello to understood in three simple steps</h2>
-          <p class="section-sub">No awkward copy-pasting or switching apps. Each side speaks and listens in their own native language.</p>
+          <span class="section-eyebrow" data-i18n="how_eyebrow">Simple steps</span>
+          <h2 class="section-title" data-i18n="how_title">Call someone in 3 easy steps</h2>
+          <p class="section-sub" data-i18n="how_sub">Made so anyone can pick it up and talk comfortably.</p>
         </div>
 
         <div class="steps-grid">
           <article class="step-card">
             <span class="step-num">01</span>
-            <h3>Create your handle and add contacts</h3>
-            <p>Claim a unique @username and receive a 16-character Secure ID to share privately. Accept incoming contact requests and see when friends come online.</p>
+            <h3 data-i18n="s1_t">1. Make a name &amp; add a friend</h3>
+            <p data-i18n="s1_d">Choose a short name and share your friend code or search theirs.</p>
           </article>
 
           <article class="step-card">
             <span class="step-num">02</span>
-            <h3>Choose what you speak and hear</h3>
-            <p>Set your speaking language (or Auto-detect) and the language you want to hear back. Swap or change either language anytime, even mid-call.</p>
+            <h3 data-i18n="s2_t">2. Pick what you speak &amp; hear</h3>
+            <p data-i18n="s2_d">Choose your language and the language you want to hear back.</p>
           </article>
 
           <article class="step-card">
             <span class="step-num">03</span>
-            <h3>Press Call and speak naturally</h3>
-            <p>Your voice is transcribed, cleaned of background noise and filler words, translated, and played aloud in natural speech alongside live captions.</p>
+            <h3 data-i18n="s3_t">3. Tap Call and talk normally</h3>
+            <p data-i18n="s3_d">Both people can speak anytime, just like a normal phone call.</p>
           </article>
         </div>
       </section>
@@ -231,9 +239,9 @@
       <!-- CORE FEATURES -->
       <section id="features" class="landing-section">
         <div class="section-head">
-          <span class="section-eyebrow">What is inside</span>
-          <h2 class="section-title">Built like a modern messenger, powered for live translation</h2>
-          <p class="section-sub">Designed for natural back-and-forth conversations between friends, families, travelers, and remote teammates.</p>
+          <span class="section-eyebrow" data-i18n="feat_eyebrow">Built for clarity</span>
+          <h2 class="section-title" data-i18n="feat_title">As easy as a phone call</h2>
+          <p class="section-sub" data-i18n="feat_sub">Clear buttons, live captions, and natural voices.</p>
         </div>
 
         <div class="features-grid">
@@ -244,8 +252,8 @@
               </svg>
             </div>
             <div>
-              <h3>Direct calling with live presence</h3>
-              <p>See online, in-call, or offline status in real time. Place calls with ringtone alerts, incoming accept/decline controls, and call history.</p>
+              <h3 data-i18n="f1_t">WhatsApp-style calling</h3>
+              <p data-i18n="f1_d">See who is online and tap the green Call button to ring them.</p>
             </div>
           </article>
 
@@ -258,8 +266,8 @@
               </svg>
             </div>
             <div>
-              <h3>Switch languages mid-conversation</h3>
-              <p>Open the in-call Languages drawer anytime to change what you speak or hear, or swap both directions in one click without hanging up.</p>
+              <h3 data-i18n="f2_t">Switch language anytime</h3>
+              <p data-i18n="f2_d">Change speaking or hearing language even while talking.</p>
             </div>
           </article>
 
@@ -272,8 +280,8 @@
               </svg>
             </div>
             <div>
-              <h3>Voice Practice before you call</h3>
-              <p>Not ready to ring someone yet? Start a solo Voice Practice session to check your mic levels and hear how your speech translates aloud.</p>
+              <h3 data-i18n="f3_t">Try alone first</h3>
+              <p data-i18n="f3_d">Test your mic and hear your own translated voice before calling.</p>
             </div>
           </article>
 
@@ -284,8 +292,8 @@
               </svg>
             </div>
             <div>
-              <h3>Turn clarity and speech cleanup</h3>
-              <p>Live turn indicators show when you are speaking, when audio is translating, and when your partner hears you, plus optional filler and noise cleanup.</p>
+              <h3 data-i18n="f4_t">No waiting to speak</h3>
+              <p data-i18n="f4_d">Your mic is never put on hold when the other person speaks.</p>
             </div>
           </article>
         </div>
@@ -296,9 +304,9 @@
         <div class="langs-card">
           <div class="langs-top">
             <div>
-              <span class="section-eyebrow">Global coverage</span>
-              <h2 class="section-title">39 languages supported with natural voices</h2>
-              <p class="section-sub">Pair any two languages below in both directions, or let VoiceBridge detect your spoken language automatically.</p>
+              <span class="section-eyebrow" data-i18n="langs_eyebrow">39 Languages</span>
+              <h2 class="section-title" data-i18n="langs_title">Talk across any language pair</h2>
+              <p class="section-sub" data-i18n="langs_sub">Pick your language or let the app detect it automatically.</p>
             </div>
             <button id="toggle-langs-btn" type="button" class="btn-secondary btn-sm">Show all 39 languages</button>
           </div>
@@ -311,12 +319,12 @@
       <section class="landing-section landing-cta-section">
         <div class="cta-banner">
           <div>
-            <h2>Ready to make your first translated call?</h2>
-            <p>Create your @username in under 15 seconds and try Voice Practice right inside your dashboard.</p>
+            <h2 data-i18n="cta_title">Ready to call?</h2>
+            <p data-i18n="cta_sub">Create a free account in 10 seconds and try talking right away.</p>
           </div>
           <div class="cta-actions">
-            <button id="footer-start-btn" type="button" class="btn-primary">Create free account</button>
-            <button id="footer-signin-btn" type="button" class="btn-secondary">Sign in</button>
+            <button id="footer-start-btn" type="button" class="btn-primary" data-i18n="hero_cta">Create free account</button>
+            <button id="footer-signin-btn" type="button" class="btn-secondary" data-i18n="nav_signin">Sign in</button>
           </div>
         </div>
       </section>
@@ -326,7 +334,7 @@
       <div class="landing-footer-inner">
         <div class="footer-brand">
           <img src="/static/logo.svg" alt="" class="footer-logo">
-          <span>VoiceBridge · Live cross-language voice calls</span>
+          <span data-i18n="footer_tag">VoiceBridge · Simple translated voice calls</span>
         </div>
         <span class="footer-host">call.nexa01.com</span>
       </div>
@@ -346,24 +354,24 @@
                 <span id="profile-name" class="user-name"></span>
                 <span id="conn-status" class="conn-status" data-state="connecting">
                   <span class="conn-dot"></span>
-                  <span id="conn-status-text">Connecting</span>
+                  <span id="conn-status-text" data-i18n="conn_connecting">Connecting…</span>
                 </span>
               </div>
             </div>
             <div class="icon-actions">
-              <button id="edit-name-btn" type="button" class="icon-btn" title="Change username" aria-label="Change username">
+              <button id="edit-name-btn" type="button" class="icon-btn" data-i18n-title="edit_name" data-i18n-aria="edit_name" title="Change name" aria-label="Change name">
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M12 20h9"/>
                   <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>
                 </svg>
               </button>
-              <button id="settings-toggle-btn" type="button" class="icon-btn" title="Voice &amp; translation settings" aria-label="Settings">
+              <button id="settings-toggle-btn" type="button" class="icon-btn" data-i18n-title="settings" data-i18n-aria="settings" title="Settings" aria-label="Settings">
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                   <circle cx="12" cy="12" r="3"/>
                   <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
                 </svg>
               </button>
-              <button id="logout-btn" type="button" class="icon-btn" title="Sign out" aria-label="Sign out">
+              <button id="logout-btn" type="button" class="icon-btn" data-i18n-title="sign_out" data-i18n-aria="sign_out" title="Sign out" aria-label="Sign out">
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
                   <polyline points="16 17 21 12 16 7"/>
@@ -375,95 +383,122 @@
 
           <div class="secure-id-bar">
             <div class="secure-id-left">
-              <span class="secure-id-label">Secure ID</span>
-              <code id="profile-id" class="secure-id-code" title="Click to copy your Secure ID"></code>
+              <span class="secure-id-label" data-i18n="my_code">My Code</span>
+              <code id="profile-id" class="secure-id-code" title="Click to copy"></code>
             </div>
-            <button id="copy-id-btn" type="button" class="copy-chip" title="Copy your unique Secure ID">
+            <button id="copy-id-btn" type="button" class="copy-chip">
               <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="9" y="9" width="13" height="13" rx="2"/>
                 <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
               </svg>
-              <span id="copy-id-label">Copy</span>
+              <span id="copy-id-label" data-i18n="copy">Copy</span>
             </button>
           </div>
-        </div>
 
-        <!-- Inline Username Editor with Waiting Period -->
-        <div id="edit-name-bar" class="drawer-box" hidden>
-          <div class="drawer-title">Change Username</div>
-          <p id="username-cooldown-note" class="drawer-note"></p>
-          <div class="input-row">
-            <input id="edit-name-input" type="text" placeholder="New username" autocomplete="off" autocapitalize="none" spellcheck="false">
-            <button id="save-name-btn" type="button" class="btn-primary btn-sm">Save</button>
-            <button id="cancel-name-btn" type="button" class="btn-ghost btn-sm">Cancel</button>
+          <!-- Always-visible Quick Language Bar (App Language + Call Languages) -->
+          <div class="side-quick-bar">
+            <button id="side-lang-quick-btn" type="button" class="side-lang-pill" title="Change speaking or hearing language">
+              <span id="side-lang-summary"></span>
+            </button>
+            <label class="ui-lang-pill compact" data-i18n-title="ui_lang_label" title="App language">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"/>
+                <line x1="2" y1="12" x2="22" y2="12"/>
+                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+              </svg>
+              <select id="app-ui-lang" data-ui-lang-select="1" data-i18n-aria="ui_lang_label" aria-label="App language"></select>
+            </label>
           </div>
         </div>
 
-        <!-- Language & Cleanup Settings Drawer -->
+        <!-- Inline Username Editor -->
+        <div id="edit-name-bar" class="drawer-box" hidden>
+          <div class="drawer-title" data-i18n="change_name_title">Change your name</div>
+          <p id="username-cooldown-note" class="drawer-note"></p>
+          <div class="input-row">
+            <input id="edit-name-input" type="text" data-i18n-placeholder="new_name_ph" placeholder="New name" autocomplete="off" autocapitalize="none" spellcheck="false">
+            <button id="save-name-btn" type="button" class="btn-primary btn-sm" data-i18n="save">Save</button>
+            <button id="cancel-name-btn" type="button" class="btn-ghost btn-sm" data-i18n="cancel">Cancel</button>
+          </div>
+        </div>
+
+        <!-- Simplified Language & Voice Settings Drawer -->
         <div id="settings-drawer" class="drawer-box" hidden>
-          <div class="drawer-title">Voice &amp; Translation</div>
+          <div class="drawer-title" data-i18n="lang_settings_title">Languages &amp; Voice</div>
+          <div class="field">
+            <label for="settings-ui-lang" data-i18n="ui_lang_label">App language</label>
+            <select id="settings-ui-lang" data-ui-lang-select="1"></select>
+          </div>
           <div class="lang-swap-grid">
             <div class="field">
-              <label for="my-speak-lang">I speak</label>
+              <label for="my-speak-lang" data-i18n="i_speak">I speak</label>
               <select id="my-speak-lang"></select>
             </div>
-            <button id="my-swap-btn" type="button" class="swap-btn" title="Swap languages" aria-label="Swap languages">
+            <button id="my-swap-btn" type="button" class="swap-btn" data-i18n-title="swap_langs" data-i18n-aria="swap_langs" title="Swap languages" aria-label="Swap languages">
               <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M3 7h14M17 7l-3-3M17 7l-3 3M17 13H3M3 13l3-3M3 13l3 3"/>
               </svg>
             </button>
             <div class="field">
-              <label for="my-listen-lang">I hear</label>
+              <label for="my-listen-lang" data-i18n="i_hear">I hear</label>
               <select id="my-listen-lang"></select>
             </div>
           </div>
-          <label class="switch-row">
-            <span class="switch-label">Smart speech cleanup (fillers &amp; noise)</span>
-            <span class="switch">
-              <input id="smart-cleanup-toggle" type="checkbox" checked>
-              <span class="switch-track"></span>
-            </span>
-          </label>
           <div class="field">
-            <label for="my-voice-select">Translated voice</label>
+            <label for="my-voice-select" data-i18n="call_voice">Call voice</label>
             <div class="select-action-row">
               <select id="my-voice-select"></select>
-              <button id="my-voice-preview-btn" type="button" class="btn-secondary btn-sm" title="Listen to selected voice">Preview</button>
+              <button id="my-voice-preview-btn" type="button" class="btn-secondary btn-sm" data-i18n="listen_btn">Listen</button>
             </div>
           </div>
-          <div class="field">
-            <label for="mic-select">Microphone</label>
-            <div class="select-action-row">
-              <select id="mic-select"></select>
-              <button id="mic-test-btn" type="button" class="btn-secondary btn-sm" title="Test microphone input level">Test mic</button>
+
+          <!-- Advanced / technical options hidden cleanly inside a collapsible section -->
+          <details class="more-settings">
+            <summary data-i18n="more_options">More options (Mic &amp; Noise)</summary>
+            <div class="more-settings-body">
+              <label class="switch-row">
+                <span class="switch-label" data-i18n="smart_noise">Remove background noise &amp; filler words</span>
+                <span class="switch">
+                  <input id="smart-cleanup-toggle" type="checkbox" checked>
+                  <span class="switch-track"></span>
+                </span>
+              </label>
+              <div class="field">
+                <label for="mic-select" data-i18n="mic_label">Microphone</label>
+                <div class="select-action-row">
+                  <select id="mic-select"></select>
+                  <button id="mic-test-btn" type="button" class="btn-secondary btn-sm" data-i18n="test_mic">Test mic</button>
+                </div>
+                <div id="mic-test-wrap" class="mic-check-wrap" hidden>
+                  <div class="meter-track"><div id="mic-test-meter" class="meter-fill"></div></div>
+                  <span id="mic-test-status" class="mic-check-note" data-i18n="mic_speak_prompt">Speak to check your microphone</span>
+                </div>
+              </div>
+              <div class="field">
+                <label for="drawer-solo-lang" data-i18n="try_alone">Test by myself</label>
+                <div class="input-row">
+                  <select id="drawer-solo-lang" aria-label="Test language"></select>
+                  <button id="drawer-solo-btn" type="button" class="btn-secondary btn-sm" data-i18n="practice_btn">Try now</button>
+                </div>
+              </div>
+              <div id="ai-limits-card" class="limits-card">
+                <div id="ai-limits-text" class="limits-text"></div>
+                <div class="quota-track">
+                  <div id="ai-limits-bar" class="quota-fill"></div>
+                </div>
+              </div>
             </div>
-            <div id="mic-test-wrap" class="mic-check-wrap" hidden>
-              <div class="meter-track"><div id="mic-test-meter" class="meter-fill"></div></div>
-              <span id="mic-test-status" class="mic-check-note">Speak to test your microphone</span>
-            </div>
-          </div>
-          <div class="drawer-divider"></div>
-          <div class="drawer-subtitle">Voice Practice</div>
-          <div class="input-row">
-            <select id="drawer-solo-lang" aria-label="Practice target language"></select>
-            <button id="drawer-solo-btn" type="button" class="btn-secondary btn-sm">Practice</button>
-          </div>
-          <div id="ai-limits-card" class="limits-card">
-            <div id="ai-limits-text" class="limits-text"></div>
-            <div class="quota-track">
-              <div id="ai-limits-bar" class="quota-fill"></div>
-            </div>
-          </div>
+          </details>
         </div>
 
-        <!-- Search & Add by Username or Secure ID -->
+        <!-- Search & Add by Name or Code -->
         <div class="search-wrap">
           <div class="search-box">
             <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="11" cy="11" r="8"/>
               <line x1="21" y1="21" x2="16.65" y2="16.65"/>
             </svg>
-            <input id="add-contact-input" type="text" placeholder="Search @username or Secure ID" autocomplete="off">
+            <input id="add-contact-input" type="text" data-i18n-placeholder="search_ph" placeholder="Find friend by name or code" autocomplete="off">
             <div id="search-spinner" class="eq-loader eq-sm" hidden><span></span><span></span><span></span></div>
             <button id="search-clear-btn" type="button" class="search-clear" hidden aria-label="Clear search">&times;</button>
           </div>
@@ -472,9 +507,9 @@
 
         <!-- Sidebar Tabs -->
         <div class="side-tabs side-tabs-3">
-          <button id="side-tab-contacts" type="button" class="side-tab active">Contacts</button>
-          <button id="side-tab-calls" type="button" class="side-tab">Calls</button>
-          <button id="side-tab-requests" type="button" class="side-tab">Requests <span id="requests-badge" class="badge" hidden>0</span></button>
+          <button id="side-tab-contacts" type="button" class="side-tab active" data-i18n="tab_contacts">People</button>
+          <button id="side-tab-calls" type="button" class="side-tab" data-i18n="tab_calls">Calls</button>
+          <button id="side-tab-requests" type="button" class="side-tab"><span data-i18n="tab_requests">Invites</span> <span id="requests-badge" class="badge" hidden>0</span></button>
         </div>
 
         <div id="contacts-list" class="contact-list"></div>
@@ -484,31 +519,51 @@
 
       <!-- RIGHT MAIN STAGE -->
       <main class="stage">
-        <!-- Idle -->
+        <!-- Idle Home Screen (Simple & Direct) -->
         <div id="stage-idle" class="stage-empty">
           <div class="idle-card">
             <div class="ready-pill">
               <span class="conn-dot"></span>
-              <span>Live translation ready</span>
+              <span data-i18n="idle_ready_pill">Ready to call</span>
             </div>
             <img src="/static/logo.svg" alt="VoiceBridge" class="idle-logo">
-            <h2>Start a translated call</h2>
-            <p class="muted">Choose an online contact to talk in your own language, or preview how your speech sounds translated.</p>
-            <div class="idle-lang-chip">
-              <span id="idle-lang-summary"></span>
-              <button id="idle-open-settings-btn" type="button" class="chip-link">Change</button>
+            <h2 data-i18n="idle_title">Pick a friend and tap Call</h2>
+            <p class="muted" data-i18n="idle_sub">Choose your languages below, then tap the green Call button next to any online friend.</p>
+
+            <!-- Direct, prominent Speak & Hear controls -->
+            <div class="idle-lang-picker">
+              <div class="lang-swap-grid">
+                <div class="field">
+                  <label for="idle-speak-lang" data-i18n="i_speak">I speak</label>
+                  <select id="idle-speak-lang"></select>
+                </div>
+                <button id="idle-swap-btn" type="button" class="swap-btn" data-i18n-title="swap_langs" data-i18n-aria="swap_langs" title="Swap languages" aria-label="Swap languages">
+                  <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 7h14M17 7l-3-3M17 7l-3 3M17 13H3M3 13l3-3M3 13l3 3"/>
+                  </svg>
+                </button>
+                <div class="field">
+                  <label for="idle-listen-lang" data-i18n="i_hear">I hear</label>
+                  <select id="idle-listen-lang"></select>
+                </div>
+              </div>
+              <div class="idle-lang-chip">
+                <span id="idle-lang-summary"></span>
+                <button id="idle-open-settings-btn" type="button" class="chip-link" data-i18n="settings">Settings</button>
+              </div>
             </div>
+
             <div class="solo-box">
-              <span class="solo-caption">Voice Practice</span>
+              <span class="solo-caption" data-i18n="solo_title">Try talking by yourself</span>
               <div class="solo-pill">
-                <select id="solo-target-lang" aria-label="Voice practice target language"></select>
+                <select id="solo-target-lang" aria-label="Test language"></select>
                 <button id="solo-start-btn" type="button" class="btn-primary">
                   <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
                     <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
                     <line x1="12" y1="19" x2="12" y2="22"/>
                   </svg>
-                  <span>Start practice</span>
+                  <span data-i18n="solo_btn">Test my voice</span>
                 </button>
               </div>
             </div>
@@ -521,7 +576,7 @@
             <div class="ring-waves">
               <div id="outgoing-avatar" class="avatar avatar-xl pulsing"></div>
             </div>
-            <h2>Calling <span id="outgoing-name"></span></h2>
+            <h2 id="outgoing-name"></h2>
             <p id="outgoing-meta" class="muted"></p>
             <div class="eq-loader" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
             <button id="cancel-call-btn" type="button" class="btn-danger btn-pill">
@@ -529,7 +584,7 @@
                 <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/>
                 <line x1="23" y1="1" x2="1" y2="23"/>
               </svg>
-              <span>Cancel call</span>
+              <span data-i18n="cancel_call">Cancel</span>
             </button>
           </div>
         </div>
@@ -540,21 +595,21 @@
             <div class="ring-waves">
               <div id="incoming-avatar" class="avatar avatar-xl pulsing"></div>
             </div>
-            <h2><span id="incoming-name"></span> is calling</h2>
+            <h2 id="incoming-name"></h2>
             <p id="incoming-meta" class="muted"></p>
             <div class="ring-actions">
               <button id="accept-call-btn" type="button" class="btn-primary btn-pill">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
                 </svg>
-                <span>Accept</span>
+                <span data-i18n="accept">Answer</span>
               </button>
               <button id="decline-call-btn" type="button" class="btn-danger btn-pill">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/>
                   <line x1="23" y1="1" x2="1" y2="23"/>
                 </svg>
-                <span>Decline</span>
+                <span data-i18n="decline">Decline</span>
               </button>
             </div>
           </div>
@@ -574,22 +629,22 @@
               <span id="call-timer" class="timer-pill" hidden>00:00</span>
             </div>
             <div class="call-controls">
-              <button id="call-lang-btn" type="button" class="btn-secondary call-icon-btn" title="Languages &amp; Audio" aria-label="Languages &amp; Audio">
+              <button id="call-lang-btn" type="button" class="btn-secondary call-icon-btn" data-i18n-title="call_langs_btn" data-i18n-aria="call_langs_btn" title="Languages" aria-label="Languages">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <circle cx="12" cy="12" r="10"/>
                   <line x1="2" y1="12" x2="22" y2="12"/>
                   <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
                 </svg>
-                <span class="btn-expand-label">Languages</span>
+                <span class="btn-expand-label" data-i18n="call_langs_btn">Languages</span>
               </button>
-              <button id="clear-btn" type="button" class="btn-secondary call-icon-btn" title="Clear chat" aria-label="Clear chat">
+              <button id="clear-btn" type="button" class="btn-secondary call-icon-btn" data-i18n-title="clear_chat" data-i18n-aria="clear_chat" title="Clear" aria-label="Clear">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polyline points="3 6 5 6 21 6"/>
                   <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
                 </svg>
-                <span class="btn-expand-label">Clear</span>
+                <span class="btn-expand-label" data-i18n="clear_chat">Clear</span>
               </button>
-              <button id="mute-btn" type="button" class="btn-secondary call-icon-btn" title="Mute microphone (M)" aria-label="Mute microphone">
+              <button id="mute-btn" type="button" class="btn-secondary call-icon-btn" title="Mute (M)" aria-label="Mute">
                 <svg id="mute-icon-on" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
                   <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
@@ -603,50 +658,50 @@
                   <path d="M9 9v3a3 3 0 0 0 5.12 2.12"/>
                   <line x1="12" y1="19" x2="12" y2="22"/>
                 </svg>
-                <span id="mute-label" class="btn-expand-label">Mute</span>
+                <span id="mute-label" class="btn-expand-label" data-i18n="mute">Mute</span>
               </button>
-              <button id="end-call-btn" type="button" class="btn-hangup call-icon-btn" title="End call" aria-label="End call">
+              <button id="end-call-btn" type="button" class="btn-hangup call-icon-btn" data-i18n-title="end_call" data-i18n-aria="end_call" title="End" aria-label="End">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/>
                   <line x1="23" y1="1" x2="1" y2="23"/>
                 </svg>
-                <span id="end-call-label" class="btn-expand-label">End call</span>
+                <span id="end-call-label" class="btn-expand-label" data-i18n="end_call">End</span>
               </button>
             </div>
           </header>
 
-          <!-- In-call Language & Cleanup Bar -->
+          <!-- In-call Language & Audio Drawer -->
           <div id="call-lang-drawer" class="drawer-box call-lang-drawer" hidden>
             <div class="lang-swap-grid">
               <div class="field">
-                <label for="call-speak-lang">I speak</label>
+                <label for="call-speak-lang" data-i18n="i_speak">I speak</label>
                 <select id="call-speak-lang"></select>
               </div>
-              <button id="call-swap-btn" type="button" class="swap-btn" title="Swap languages" aria-label="Swap languages">
+              <button id="call-swap-btn" type="button" class="swap-btn" data-i18n-title="swap_langs" data-i18n-aria="swap_langs" title="Swap languages" aria-label="Swap languages">
                 <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M3 7h14M17 7l-3-3M17 7l-3 3M17 13H3M3 13l3-3M3 13l3 3"/>
                 </svg>
               </button>
               <div class="field">
-                <label for="call-listen-lang">I hear</label>
+                <label for="call-listen-lang" data-i18n="i_hear">I hear</label>
                 <select id="call-listen-lang"></select>
               </div>
             </div>
             <div class="call-audio-grid">
               <div class="field">
-                <label for="call-voice-select">Translated voice</label>
+                <label for="call-voice-select" data-i18n="call_voice">Call voice</label>
                 <div class="select-action-row">
                   <select id="call-voice-select"></select>
-                  <button id="call-voice-preview-btn" type="button" class="btn-secondary btn-sm">Preview</button>
+                  <button id="call-voice-preview-btn" type="button" class="btn-secondary btn-sm" data-i18n="listen_btn">Listen</button>
                 </div>
               </div>
               <div class="field">
-                <label for="call-mic-select">Microphone</label>
+                <label for="call-mic-select" data-i18n="mic_label">Microphone</label>
                 <select id="call-mic-select"></select>
               </div>
             </div>
             <label class="switch-row">
-              <span class="switch-label">Smart speech cleanup (fillers &amp; background noise)</span>
+              <span class="switch-label" data-i18n="smart_noise">Remove background noise &amp; filler words</span>
               <span class="switch">
                 <input id="call-cleanup-toggle" type="checkbox" checked>
                 <span class="switch-track"></span>
@@ -662,7 +717,7 @@
           <div id="transcript-log" class="chat-feed"></div>
 
           <footer class="audio-footer">
-            <div class="meter-group" title="Microphone input">
+            <div class="meter-group" title="Microphone">
               <span class="foot-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
@@ -678,7 +733,7 @@
                 <div id="mic-meter" class="meter-fill"></div>
               </div>
             </div>
-            <div class="vol-group" title="Speaker volume">
+            <div class="vol-group" title="Volume">
               <span class="foot-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
@@ -698,6 +753,7 @@
     </div>
   </div>
 
+  <script src="/static/i18n.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

@@ -246,7 +246,7 @@ class TestIdentityAndSecureIDs(unittest.TestCase):
             self.assertEqual(prev_res.headers["content-type"], "audio/wav")
             self.assertEqual(prev_res.content, b"RIFFdemoWAVE")
 
-        # Auto floor-hold must default to off so speakers aren't silently put on hold
+        # Auto floor-hold must stay permanently off so speakers are never put on hold
         from app.main import FLOOR_CONTROL, CallCoordinator, Floor, UserSession
         self.assertFalse(FLOOR_CONTROL)
         coord = CallCoordinator()
@@ -254,3 +254,41 @@ class TestIdentityAndSecureIDs(unittest.TestCase):
         s_bob = UserSession("bob", "bob", None, "en", "en")
         s_bob.active_call_id = "c1"
         self.assertFalse(coord.is_held(s_bob))
+
+    def test_ui_i18n_endpoint_preserves_placeholders(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from app import main as app_main
+
+        client = TestClient(app)
+        app_main._UI_I18N_CACHE.clear()
+
+        # English returns source strings directly
+        res_en = client.post("/api/ui-i18n", json={"lang": "en", "strings": {"hi": "Hello {name}"}})
+        self.assertEqual(res_en.status_code, 200)
+        self.assertEqual(res_en.json()["strings"]["hi"], "Hello {name}")
+
+        # Mocked translation keeps valid placeholders and rejects corrupted placeholder lines
+        class FakeClient:
+            def __init__(self, *_, **__):
+                pass
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                pass
+            async def get(self, *_args, **_kwargs):
+                payload = [[
+                    ["[0] Salut\n", "[0] Hello\n"],
+                    ["[1] Ciao brokenplaceholder\n", "[1] Bye {name}\n"],
+                ]]
+                return SimpleNamespace(status_code=200, json=lambda: payload)
+
+        with patch("httpx.AsyncClient", FakeClient):
+            res_it = client.post(
+                "/api/ui-i18n",
+                json={"lang": "it", "strings": {"hi": "Hello", "bye": "Bye {name}"}},
+            )
+        self.assertEqual(res_it.status_code, 200)
+        strings = res_it.json()["strings"]
+        self.assertEqual(strings["hi"], "Salut")
+        self.assertEqual(strings["bye"], "Bye {name}")
