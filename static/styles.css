@@ -2125,12 +2125,14 @@ select.swapped {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  max-width: 100%;
   padding: 4px 11px;
   border-radius: 999px;
   background: var(--wa-green-soft);
   color: var(--wa-green-dark);
   font-size: 11.5px;
   font-weight: 600;
+  line-height: 1.35;
 }
 
 .ready-dot,
@@ -2141,6 +2143,7 @@ select.swapped {
   background: var(--wa-green);
   box-shadow: 0 0 0 2px rgba(0, 168, 132, 0.18);
   animation: connPulse 2.2s ease-in-out infinite;
+  flex-shrink: 0;
 }
 
 .stage-empty h2 {
@@ -2814,6 +2817,35 @@ button.is-loading::before {
 }
 
 /* Mobile & Tablet Responsiveness */
+@media (max-width: 1080px) {
+  .landing-hero {
+    grid-template-columns: minmax(0, 1.12fr) minmax(320px, 390px);
+    gap: 24px;
+  }
+}
+
+@media (max-width: 960px) {
+  .landing-links {
+    display: none;
+  }
+
+  .landing-hero {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .auth-card-col {
+    position: static;
+    max-width: 500px;
+    margin: 0 auto;
+  }
+
+  .cta-banner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
 @media (max-width: 860px) {
   .app-shell {
     grid-template-columns: minmax(0, 1fr);
@@ -2946,17 +2978,252 @@ button.is-loading::before {
   }
 }
 
-@media (max-width: 480px) {
+@media (max-width: 760px) {
+  .steps-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .features-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .landing-main {
+    padding: 16px 14px 36px;
+    gap: 32px;
+  }
+}
+
+@media (max-width: 560px) {
   .landing-nav-inner {
     height: auto;
     min-height: 54px;
-    padding: 6px 10px;
+    padding: 8px 12px;
+    gap: 8px;
     flex-wrap: wrap;
   }
 
-  .ui-lang-pill select {
+  .landing-brand {
+    gap: 7px;
+  }
+
+  .landing-nav-logo {
+    width: 28px;
+    height: 28px;
+  }
+
+  .landing-brand-name {
+    font-size: 15px;
+  }
+
+  .landing-beta-tag {
+    display: none;
+  }
+
+  .landing-nav-actions {
+    gap: 6px;
+    margin-inline-start: auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: 100%;
+  }
+
+  /* Compact globe pill on mobile so language, Sign in, and Start free sit on one clean row */
+  .landing-nav .ui-lang-pill {
+    position: relative;
+    width: 42px;
+    height: 32px;
+    padding: 0 6px;
+    justify-content: center;
+    gap: 3px;
+  }
+
+  .landing-nav .ui-lang-pill::after {
+    content: "";
+    width: 0;
+    height: 0;
+    border-left: 3.5px solid transparent;
+    border-right: 3.5px solid transparent;
+    border-top: 4px solid currentColor;
+    opacity: 0.7;
+    flex-shrink: 0;
+  }
+
+  .landing-nav .ui-lang-pill select,
+  html[dir="rtl"] .landing-nav .ui-lang-pill select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    padding: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .landing-nav-actions .btn-sm {
+    padding: 6px 10px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .auth-card-col {
+    max-width: 100%;
+  }
+
+  .hero-cta-row {
+    width: 100%;
+    gap: 8px;
+  }
+
+  .hero-cta-row > .btn-primary,
+  .hero-cta-row > .btn-link-outline {
+    flex: 1 1 150px;
+    justify-content: center;
+    text-align: center;
+  }
+
+  .demo-topbar {
+    padding: 9px 11px;
+    gap: 8px;
+    align-items: flex-start;
+  }
+
+  .demo-lang-pair {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: unset;
+    line-height: 1.3;
+  }
+
+  .demo-live-pill {
+    font-size: 11px;
+    padding: 2px 8px;
+  }
+
+  .langs-card,
+  .cta-banner {
+    padding: 18px 16px;
+  }
+
+  .cta-banner {
+    align-items: stretch;
+    gap: 14px;
+  }
+
+  .cta-actions {
+    width: 100%;
+    gap: 8px;
+  }
+
+  .cta-actions > button {
+    flex: 1 1 140px;
+    justify-content: center;
+  }
+
+  .landing-footer-inner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 16px 14px max(18px, env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 480px) {
+  .ui-lang-pill.compact select {
     max-width: 94px;
     font-size: 11px;
+  }
+
+  .hero-heading {
+    width: 100%;
+    font-size: clamp(25px, 6.8vw, 30px);
+    overflow-wrap: break-word;
+  }
+
+  .hero-lead {
+    font-size: 14px;
+    line-height: 1.55;
+  }
+
+  .hero-checks {
+    gap: 7px 14px;
+    font-size: 12px;
+  }
+
+  .demo-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .demo-tab {
+    width: 100%;
+    padding: 7px 8px;
+    font-size: 11.5px;
+    line-height: 1.25;
+    text-align: center;
+  }
+
+  .demo-chat {
+    padding: 10px;
+  }
+
+  .demo-bubble {
+    max-width: 92%;
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+  }
+
+  .demo-bubble-meta {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  .demo-bubble-main {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+
+  .demo-wave-bar {
+    padding: 8px 10px;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .demo-wave-caption,
+  .demo-wave-stat {
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .demo-eq {
+    gap: 2px;
+    min-width: 56px;
+  }
+
+  .demo-eq span:nth-child(n+9) {
+    display: none;
+  }
+
+  .auth-card {
+    padding: 20px 16px;
+    border-radius: 14px;
+  }
+
+  .auth-subtitle {
+    max-width: 100%;
+  }
+
+  .langs-top > button {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .lang-chip {
+    font-size: 12px;
+    padding: 5px 10px;
   }
 
   .side-header {
@@ -2994,82 +3261,40 @@ button.is-loading::before {
   .ring-card {
     padding: 22px 16px;
   }
+}
 
+@media (max-width: 360px) {
   .landing-nav-inner {
-    height: 56px;
-    padding: 0 12px;
-    gap: 8px;
+    padding: 7px 10px;
+    gap: 6px;
   }
 
-  .landing-beta-tag {
-    display: none;
+  .landing-nav-logo {
+    width: 24px;
+    height: 24px;
+  }
+
+  .landing-brand-name {
+    font-size: 14px;
+  }
+
+  .landing-nav-actions {
+    gap: 4px;
+  }
+
+  .landing-nav .ui-lang-pill {
+    width: 38px;
+    height: 30px;
   }
 
   .landing-nav-actions .btn-sm {
-    padding: 6px 9px;
-    font-size: 11.5px;
+    padding: 5px 8px;
+    font-size: 11px;
   }
 
   .landing-main {
-    padding: 20px 14px 40px;
-    gap: 40px;
-  }
-
-  .demo-bubble {
-    max-width: 94%;
-  }
-
-  .demo-wave-bar {
-    padding: 8px 10px;
-    gap: 8px;
-  }
-
-  .demo-wave-caption,
-  .demo-wave-stat {
-    font-size: 10.5px;
-    white-space: nowrap;
-  }
-
-  .demo-eq {
-    gap: 2px;
-  }
-
-  .auth-card {
-    padding: 20px 16px;
-  }
-
-  .langs-card,
-  .cta-banner {
-    padding: 18px 16px;
-  }
-
-  .landing-footer-inner {
-    padding: 16px 14px;
-  }
-}
-
-@media (max-width: 960px) {
-  .landing-links {
-    display: none;
-  }
-
-  .landing-hero {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
-  }
-
-  .auth-card-col {
-    position: static;
-  }
-
-  .steps-grid,
-  .features-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .cta-banner {
-    flex-direction: column;
-    align-items: flex-start;
+    padding: 12px 12px 30px;
+    gap: 28px;
   }
 }
 
