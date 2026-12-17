@@ -85,13 +85,134 @@ const callListenSelect = document.getElementById("call-listen-lang");
 const callSwapBtn = document.getElementById("call-swap-btn");
 const callCleanupToggle = document.getElementById("call-cleanup-toggle");
 const turnStatusBar = document.getElementById("turn-status-bar");
+const turnStatusText = document.getElementById("turn-status-text");
 const muteBtn = document.getElementById("mute-btn");
+const muteIconOn = document.getElementById("mute-icon-on");
+const muteIconOff = document.getElementById("mute-icon-off");
+const muteLabel = document.getElementById("mute-label");
 const endCallBtn = document.getElementById("end-call-btn");
+const endCallLabel = document.getElementById("end-call-label");
 const micMeter = document.getElementById("mic-meter");
+const micWave = document.getElementById("mic-wave");
+const speakerWave = document.getElementById("speaker-wave");
 const volumeSlider = document.getElementById("volume-slider");
 const volumeValue = document.getElementById("volume-value");
 const transcriptLog = document.getElementById("transcript-log");
 const clearBtn = document.getElementById("clear-btn");
+const connStatus = document.getElementById("conn-status");
+const connStatusText = document.getElementById("conn-status-text");
+const aiLimitsCard = document.getElementById("ai-limits-card");
+const aiLimitsBar = document.getElementById("ai-limits-bar");
+
+const MIC_BAR_WEIGHTS = [0.38, 0.56, 0.78, 0.96, 1.0, 0.82, 0.65, 0.92, 1.0, 0.74, 0.52, 0.36];
+const SPK_BAR_WEIGHTS = [0.45, 0.78, 1.0, 0.88, 0.64, 0.42];
+const PHONE_ICON_SVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.11 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>`;
+
+function formatLangName(code) {
+  if (!code || code === "auto") return "Auto-detect";
+  return languageNames[code] || code;
+}
+
+function setConnStatus(state, label) {
+  if (connStatus) connStatus.dataset.state = state;
+  if (connStatusText) connStatusText.textContent = label;
+}
+
+function setMuteUi(muted) {
+  muteBtn.classList.toggle("is-muted", muted);
+  if (muteLabel) muteLabel.textContent = muted ? "Unmute" : "Mute";
+  else muteBtn.textContent = muted ? "Unmute" : "Mute";
+  if (muteIconOn) muteIconOn.style.display = muted ? "none" : "block";
+  if (muteIconOff) muteIconOff.style.display = muted ? "block" : "none";
+  if (muted) animateWave(micWave, 0);
+}
+
+function setEndCallText(text) {
+  if (endCallLabel) endCallLabel.textContent = text;
+  else endCallBtn.textContent = text;
+}
+
+function animateWave(waveEl, level, weights = MIC_BAR_WEIGHTS) {
+  if (!waveEl) return;
+  const clamped = Math.max(0, Math.min(1, level || 0));
+  waveEl.classList.toggle("active", clamped > 0.03);
+  const bars = waveEl.children;
+  for (let i = 0; i < bars.length; i++) {
+    const w = weights[i % weights.length];
+    const h = clamped > 0.03 ? Math.round(4 + clamped * w * 14) : 4;
+    bars[i].style.height = `${h}px`;
+  }
+}
+
+let speakerAnalyser = null;
+let speakerFreqBuf = null;
+let speakerRafId = 0;
+
+function stopSpeakerWave() {
+  if (speakerRafId) {
+    cancelAnimationFrame(speakerRafId);
+    speakerRafId = 0;
+  }
+  animateWave(speakerWave, 0, SPK_BAR_WEIGHTS);
+}
+
+function startSpeakerWaveLoop() {
+  if (speakerRafId || !speakerAnalyser || !speakerFreqBuf) return;
+  const tick = () => {
+    if (!playbackCtx || !speakerAnalyser || playbackCtx.state !== "running") {
+      stopSpeakerWave();
+      return;
+    }
+    speakerAnalyser.getByteFrequencyData(speakerFreqBuf);
+    let sum = 0;
+    const bins = Math.min(speakerFreqBuf.length, 28);
+    for (let i = 0; i < bins; i++) sum += speakerFreqBuf[i];
+    const avg = bins ? sum / (bins * 255) : 0;
+    const level = Math.min(1, avg * 2.4);
+    animateWave(speakerWave, level, SPK_BAR_WEIGHTS);
+    if (playbackCtx.currentTime < (typeof nextPlayTime === "number" ? nextPlayTime + 0.12 : 0) || level > 0.02) {
+      speakerRafId = requestAnimationFrame(tick);
+    } else {
+      stopSpeakerWave();
+    }
+  };
+  speakerRafId = requestAnimationFrame(tick);
+}
+
+function createEmptyState(iconSvg, title, sub) {
+  const wrap = document.createElement("div");
+  wrap.className = "empty-state";
+  const icon = document.createElement("div");
+  icon.className = "empty-state-icon";
+  icon.innerHTML = iconSvg;
+  const titleEl = document.createElement("div");
+  titleEl.className = "empty-state-title";
+  titleEl.textContent = title;
+  const subEl = document.createElement("div");
+  subEl.className = "empty-state-sub";
+  subEl.textContent = sub;
+  wrap.append(icon, titleEl, subEl);
+  return wrap;
+}
+
+function showChatEmpty() {
+  if (!transcriptLog || transcriptLog.querySelector(".bubble")) return;
+  transcriptLog.innerHTML = "";
+  const box = document.createElement("div");
+  box.className = "chat-empty";
+  box.innerHTML = `
+    <div class="chat-empty-icon">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/>
+        <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+        <line x1="12" y1="19" x2="12" y2="22"/>
+      </svg>
+    </div>
+    <div class="chat-empty-title">${inSolo ? "Speak to test live translation" : "Live call connected"}</div>
+    <div class="chat-empty-sub">${inSolo ? "Say a short sentence in your language and listen back to the translated voice." : "Speak naturally. Live transcripts and translated speech will appear here."}</div>
+  `;
+  transcriptLog.appendChild(box);
+}
 
 const SESSION_KEY = "vb_session";
 const DEBUG = new URLSearchParams(location.search).has("debug");
@@ -436,6 +557,9 @@ function renderTurn(u) {
 }
 
 function createTurn(m) {
+  const emptyPrompt = transcriptLog.querySelector(".chat-empty");
+  if (emptyPrompt) emptyPrompt.remove();
+
   const el = document.createElement("div");
   el.className = `bubble ${m.who === "self" ? "self" : "remote"}`;
 
@@ -587,10 +711,14 @@ function refreshStatus() {
   const micLabel = micMeter.parentElement.querySelector(".foot-label");
   if (micLabel) micLabel.textContent = held ? "On hold" : "Mic";
   micMeter.parentElement.classList.toggle("held", held);
-  if (held) micMeter.style.width = "0%";
+  if (held) {
+    micMeter.style.width = "0%";
+    animateWave(micWave, 0);
+  }
 
   if (turnStatusBar) {
-    turnStatusBar.textContent = text;
+    if (turnStatusText) turnStatusText.textContent = text;
+    else turnStatusBar.textContent = text;
     turnStatusBar.dataset.state = state;
     turnStatusBar.dataset.who = who;
   }
@@ -621,6 +749,7 @@ function stopPlaybackQueue() {
   if (playbackCtx) {
     nextPlayTime = playbackCtx.currentTime;
   }
+  stopSpeakerWave();
   // Anything still "playing" is cut off now.
   for (const u of [...utts.values()]) {
     if (u.who === "remote" && u.display === "playing") finishTurn(u);
@@ -654,6 +783,7 @@ function playPcm24k(arrayBuffer) {
   }
   source.start(nextPlayTime);
   nextPlayTime += audioBuffer.duration;
+  startSpeakerWaveLoop();
 
   activeSources.push(source);
   source.onended = () => {
@@ -690,7 +820,11 @@ async function startMicCapture() {
   playbackCtx = new AudioContext({ sampleRate: 24000, latencyHint: "interactive" });
   gainNode = playbackCtx.createGain();
   gainNode.gain.value = Number(volumeSlider.value) / 100;
-  gainNode.connect(playbackCtx.destination);
+  speakerAnalyser = playbackCtx.createAnalyser();
+  speakerAnalyser.fftSize = 64;
+  speakerFreqBuf = new Uint8Array(speakerAnalyser.frequencyBinCount);
+  gainNode.connect(speakerAnalyser);
+  speakerAnalyser.connect(playbackCtx.destination);
   nextPlayTime = playbackCtx.currentTime;
 
   workletNode = new AudioWorkletNode(captureCtx, "pcm-capture-processor", {
@@ -701,10 +835,13 @@ async function startMicCapture() {
     const { buffer, level } = event.data;
     if (isMuted) {
       micMeter.style.width = "0%";
+      animateWave(micWave, 0);
       return;
     }
-    const pct = isHeldByPeer() ? 0 : Math.min(100, Math.round(level * 450));
+    const activeLevel = isHeldByPeer() ? 0 : level;
+    const pct = Math.min(100, Math.round(activeLevel * 450));
     micMeter.style.width = `${pct}%`;
+    animateWave(micWave, Math.min(1, activeLevel * 5));
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(buffer);
     }
@@ -728,6 +865,9 @@ function stopMicCapture() {
     playbackCtx = null;
     gainNode = null;
   }
+  speakerAnalyser = null;
+  speakerFreqBuf = null;
+  stopSpeakerWave();
   if (mediaStream) {
     for (const track of mediaStream.getTracks()) {
       track.stop();
@@ -735,9 +875,9 @@ function stopMicCapture() {
     mediaStream = null;
   }
   isMuted = false;
-  muteBtn.textContent = "Mute";
-  muteBtn.classList.remove("is-muted");
+  setMuteUi(false);
   micMeter.style.width = "0%";
+  animateWave(micWave, 0);
 }
 
 function renderSkeletons(container, count = 4) {
@@ -760,21 +900,28 @@ function renderContacts(contacts) {
   cachedContacts = contacts || [];
   contactsList.innerHTML = "";
   const filter = addContactInput.value.trim().toLowerCase().replace(/^@/, "");
-  const list = filter
+  const filtered = filter
     ? cachedContacts.filter((c) => c.username.toLowerCase().includes(filter))
-    : cachedContacts;
+    : [...cachedContacts];
+
+  const rank = { online: 0, in_call: 1, ringing: 1, offline: 2 };
+  const list = filtered.sort((a, b) => {
+    const d = (rank[a.status] ?? 2) - (rank[b.status] ?? 2);
+    return d !== 0 ? d : a.username.localeCompare(b.username);
+  });
 
   if (list.length === 0) {
-    const empty = document.createElement("div");
-    empty.className = "empty-list";
-    empty.textContent = filter ? "No matching contacts." : "No contacts yet. Search @username or paste a Secure ID above.";
-    contactsList.appendChild(empty);
+    contactsList.appendChild(createEmptyState(
+      `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+      filter ? "No matching contacts" : "No contacts yet",
+      filter ? "Try a different @username or clear the search box." : "Search @username or paste a friend's Secure ID above to connect."
+    ));
     return;
   }
 
   for (const c of list) {
     const row = document.createElement("div");
-    row.className = "contact-item";
+    row.className = `contact-item${c.status === "online" ? " is-online" : ""}`;
 
     const left = document.createElement("div");
     left.className = "contact-left";
@@ -802,7 +949,7 @@ function renderContacts(contacts) {
 
     const metaEl = document.createElement("div");
     metaEl.className = "contact-sub";
-    const langLabel = languageNames[c.speak_lang] || c.speak_lang;
+    const langLabel = formatLangName(c.speak_lang);
     const statusLabel = { online: "Online", offline: "Offline", in_call: "In call", ringing: "Ringing" }[c.status] || c.status;
     metaEl.textContent = `${langLabel} · ${statusLabel}`;
 
@@ -816,7 +963,7 @@ function renderContacts(contacts) {
       const callBtn = document.createElement("button");
       callBtn.type = "button";
       callBtn.className = "btn-primary btn-sm";
-      callBtn.textContent = "Call";
+      callBtn.innerHTML = `${PHONE_ICON_SVG}<span>Call</span>`;
       callBtn.disabled = Boolean(activeCallId || pendingCallId);
       callBtn.onclick = () => {
         clearError();
@@ -842,10 +989,11 @@ function renderRequests(incoming, outgoing) {
   requestsBadge.hidden = inList.length === 0;
 
   if (inList.length === 0 && outList.length === 0) {
-    const empty = document.createElement("div");
-    empty.className = "empty-list";
-    empty.textContent = "No pending contact requests.";
-    requestsList.appendChild(empty);
+    requestsList.appendChild(createEmptyState(
+      `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>`,
+      "No pending requests",
+      "Incoming and sent contact requests appear here."
+    ));
     return;
   }
 
@@ -875,7 +1023,7 @@ function renderRequests(incoming, outgoing) {
 
       const metaEl = document.createElement("div");
       metaEl.className = "contact-sub";
-      metaEl.textContent = `Wants to add you · ${languageNames[req.speak_lang] || req.speak_lang}`;
+      metaEl.textContent = `Wants to add you · ${formatLangName(req.speak_lang)}`;
 
       info.appendChild(nameEl);
       info.appendChild(metaEl);
@@ -1013,10 +1161,11 @@ async function refreshCallHistory() {
   callsList.innerHTML = "";
 
   if (!data.calls || data.calls.length === 0) {
-    const empty = document.createElement("div");
-    empty.className = "empty-list";
-    empty.textContent = "No recent calls.";
-    callsList.appendChild(empty);
+    callsList.appendChild(createEmptyState(
+      PHONE_ICON_SVG.replace('width="13" height="13"', 'width="20" height="20"'),
+      "No recent calls",
+      "Your outgoing and incoming call history shows up here."
+    ));
     return;
   }
 
@@ -1054,7 +1203,7 @@ async function refreshCallHistory() {
     const callBtn = document.createElement("button");
     callBtn.type = "button";
     callBtn.className = "btn-secondary btn-sm";
-    callBtn.textContent = "Call";
+    callBtn.innerHTML = `${PHONE_ICON_SVG}<span>Call</span>`;
     callBtn.disabled = Boolean(activeCallId || pendingCallId);
     callBtn.onclick = () => {
       clearError();
@@ -1102,6 +1251,7 @@ function connectUserSocket() {
     ws.onclose = null;
     ws.close();
   }
+  setConnStatus("connecting", "Connecting…");
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
   const socket = new WebSocket(`${proto}//${window.location.host}/ws`);
   ws = socket;
@@ -1121,12 +1271,15 @@ function connectUserSocket() {
     switch (msg.type) {
       case "auth_ok":
         reconnectAttempts = 0;
+        setConnStatus("online", "Connected");
         break;
       case "auth_failed":
+        setConnStatus("offline", "Offline");
         signOut("Session expired. Please sign in again.");
         break;
       case "replaced":
         socket.onclose = null;
+        setConnStatus("offline", "Disconnected");
         resetCallUi();
         showStage("idle");
         showError("You signed in on another device or tab.");
@@ -1148,7 +1301,7 @@ function connectUserSocket() {
         pendingCallId = msg.call_id;
         incomingAvatar.textContent = getInitials(msg.peer.username);
         incomingName.textContent = `@${msg.peer.username}`;
-        incomingMeta.textContent = `Speaks ${languageNames[msg.peer.speak_lang] || msg.peer.speak_lang}`;
+        incomingMeta.textContent = `Speaks ${formatLangName(msg.peer.speak_lang)}`;
         showStage("incoming");
         startRingtone();
         break;
@@ -1166,10 +1319,11 @@ function connectUserSocket() {
         callCleanupToggle.checked = smartCleanupToggle.checked;
         callPeerAvatar.textContent = getInitials(msg.peer.username);
         callPeerName.textContent = peerName;
-        callPeerMeta.textContent = `Speaks ${languageNames[msg.peer.speak_lang] || msg.peer.speak_lang}`;
-        endCallBtn.textContent = "End call";
+        callPeerMeta.textContent = `Speaks ${formatLangName(msg.peer.speak_lang)}`;
+        setEndCallText("End call");
         startCallTimer();
         showStage("call");
+        showChatEmpty();
         refreshStatus();
         nudgeSpeakLanguage();
         try {
@@ -1204,12 +1358,13 @@ function connectUserSocket() {
         callSpeakSelect.value = mySpeakSelect.value;
         callListenSelect.value = myListenSelect.value;
         callCleanupToggle.checked = smartCleanupToggle.checked;
-        callPeerAvatar.textContent = "ST";
-        callPeerName.textContent = "Solo test";
+        callPeerAvatar.textContent = "VP";
+        callPeerName.textContent = "Voice Practice";
         callPeerMeta.textContent = `Translating to ${languageNames[msg.target_lang] || msg.target_lang}`;
-        endCallBtn.textContent = "Stop solo";
+        setEndCallText("Stop practice");
         stopCallTimer();
         showStage("call");
+        showChatEmpty();
         refreshStatus();
         nudgeSpeakLanguage();
         try {
@@ -1244,9 +1399,12 @@ function connectUserSocket() {
     if (ws !== socket) return;
     resetCallUi();
     if (!appView.hidden) {
+      setConnStatus("connecting", "Reconnecting…");
       showStage("idle");
       showError("Connection lost. Reconnecting…");
       scheduleReconnect();
+    } else {
+      setConnStatus("offline", "Offline");
     }
   };
 }
@@ -1255,8 +1413,8 @@ function updateIdleLangSummary() {
   if (!idleLangSummary || !currentUser) return;
   const sp = mySpeakSelect.value === "auto"
     ? "Auto-detect"
-    : (languageNames[mySpeakSelect.value] || mySpeakSelect.value);
-  const ls = languageNames[myListenSelect.value] || myListenSelect.value;
+    : formatLangName(mySpeakSelect.value);
+  const ls = formatLangName(myListenSelect.value);
   idleLangSummary.textContent = `Speaking: ${sp} → Hearing: ${ls}`;
 }
 
@@ -1306,7 +1464,7 @@ async function loadLanguages() {
     for (const sel of [...speakSelects, ...targetSelects]) {
       const opt = document.createElement("option");
       opt.value = lang.code;
-      opt.textContent = `${lang.name} (${lang.code})`;
+      opt.textContent = lang.name;
       sel.appendChild(opt);
     }
   }
@@ -1430,6 +1588,13 @@ async function refreshAiLimits() {
     const cd = Object.keys(data.provider_cooldowns || {});
     const cdTag = cd.length ? ` · cooling: ${cd.join(", ")}` : "";
     aiLimitsText.textContent = `AI usage: ${rpm} · ${rpd}${cdTag}`;
+    if (aiLimitsCard) aiLimitsCard.classList.remove("is-empty");
+    if (aiLimitsBar) {
+      const ratio = u.rpd_limit > 0 ? Math.min(1, Number(u.rpd_used || 0) / u.rpd_limit) : 0;
+      aiLimitsBar.style.width = `${Math.max(ratio > 0 ? 4 : 0, Math.round(ratio * 100))}%`;
+      aiLimitsBar.classList.toggle("warn", ratio >= 0.7 && ratio < 0.95);
+      aiLimitsBar.classList.toggle("full", ratio >= 0.95);
+    }
   } catch (_) {}
 }
 
@@ -1704,8 +1869,7 @@ endCallBtn.addEventListener("click", () => {
 
 muteBtn.addEventListener("click", () => {
   isMuted = !isMuted;
-  muteBtn.textContent = isMuted ? "Unmute" : "Mute";
-  muteBtn.classList.toggle("is-muted", isMuted);
+  setMuteUi(isMuted);
   if (isMuted) {
     micMeter.style.width = "0%";
   }
@@ -1797,6 +1961,7 @@ callSwapBtn.addEventListener("click", () => {
 
 clearBtn.addEventListener("click", () => {
   transcriptLog.innerHTML = "";
+  showChatEmpty();
 });
 
 if (idleOpenSettingsBtn) {

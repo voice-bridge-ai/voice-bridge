@@ -32,7 +32,8 @@
     <section class="auth-card">
       <div class="auth-brand">
         <img src="/static/logo.svg" alt="VoiceBridge" class="auth-logo">
-        <p class="auth-subtitle">Real-time voice translation calls</p>
+        <h1 class="auth-title">VoiceBridge</h1>
+        <p class="auth-subtitle">Real-time speech translation across languages</p>
       </div>
 
       <div class="seg-tabs">
@@ -72,6 +73,11 @@
       </div>
 
       <button id="auth-submit-btn" type="button" class="btn-primary btn-block">Sign in</button>
+
+      <div class="auth-footnote">
+        <span class="conn-dot"></span>
+        <span>Live bidirectional voice calls in 35+ languages</span>
+      </div>
     </section>
   </main>
 
@@ -84,7 +90,13 @@
           <header class="side-header">
             <div class="brand-user">
               <img src="/static/logo.svg" alt="VoiceBridge" class="nav-logo" title="VoiceBridge">
-              <span id="profile-name" class="user-name"></span>
+              <div class="brand-meta">
+                <span id="profile-name" class="user-name"></span>
+                <span id="conn-status" class="conn-status" data-state="connecting">
+                  <span class="conn-dot"></span>
+                  <span id="conn-status-text">Connecting</span>
+                </span>
+              </div>
             </div>
             <div class="icon-actions">
               <button id="edit-name-btn" type="button" class="icon-btn" title="Change username" aria-label="Change username">
@@ -153,15 +165,25 @@
               <select id="my-listen-lang"></select>
             </div>
           </div>
-          <label class="check-row">
-            <input id="smart-cleanup-toggle" type="checkbox" checked>
-            <span>Smart cleanup (remove fillers &amp; noise)</span>
+          <label class="switch-row">
+            <span class="switch-label">Smart speech cleanup (fillers &amp; noise)</span>
+            <span class="switch">
+              <input id="smart-cleanup-toggle" type="checkbox" checked>
+              <span class="switch-track"></span>
+            </span>
           </label>
+          <div class="drawer-divider"></div>
+          <div class="drawer-subtitle">Voice Practice</div>
           <div class="input-row">
-            <select id="drawer-solo-lang"></select>
-            <button id="drawer-solo-btn" type="button" class="btn-secondary btn-sm">Test solo</button>
+            <select id="drawer-solo-lang" aria-label="Practice target language"></select>
+            <button id="drawer-solo-btn" type="button" class="btn-secondary btn-sm">Practice</button>
           </div>
-          <div id="ai-limits-text" class="limits-pill"></div>
+          <div id="ai-limits-card" class="limits-card">
+            <div id="ai-limits-text" class="limits-text"></div>
+            <div class="quota-track">
+              <div id="ai-limits-bar" class="quota-fill"></div>
+            </div>
+          </div>
         </div>
 
         <!-- Search & Add by Username or Secure ID -->
@@ -195,18 +217,29 @@
         <!-- Idle -->
         <div id="stage-idle" class="stage-empty">
           <div class="idle-card">
+            <div class="ready-pill">
+              <span class="conn-dot"></span>
+              <span>Live translation ready</span>
+            </div>
             <img src="/static/logo.svg" alt="VoiceBridge" class="idle-logo">
-            <h2>Ready to connect</h2>
-            <p class="muted">Select an online contact to start a live translated call, or test your microphone solo.</p>
+            <h2>Start a translated call</h2>
+            <p class="muted">Choose an online contact to talk in your own language, or preview how your speech sounds translated.</p>
             <div class="idle-lang-chip">
               <span id="idle-lang-summary"></span>
               <button id="idle-open-settings-btn" type="button" class="chip-link">Change</button>
             </div>
             <div class="solo-box">
-              <span class="solo-caption">Solo microphone test</span>
+              <span class="solo-caption">Voice Practice</span>
               <div class="solo-pill">
-                <select id="solo-target-lang" aria-label="Solo test target language"></select>
-                <button id="solo-start-btn" type="button" class="btn-primary">Test solo</button>
+                <select id="solo-target-lang" aria-label="Voice practice target language"></select>
+                <button id="solo-start-btn" type="button" class="btn-primary">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                    <line x1="12" y1="19" x2="12" y2="22"/>
+                  </svg>
+                  <span>Start practice</span>
+                </button>
               </div>
             </div>
           </div>
@@ -221,7 +254,13 @@
             <h2>Calling <span id="outgoing-name"></span></h2>
             <p id="outgoing-meta" class="muted"></p>
             <div class="eq-loader" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
-            <button id="cancel-call-btn" type="button" class="btn-danger btn-pill">Cancel call</button>
+            <button id="cancel-call-btn" type="button" class="btn-danger btn-pill">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/>
+                <line x1="23" y1="1" x2="1" y2="23"/>
+              </svg>
+              <span>Cancel call</span>
+            </button>
           </div>
         </div>
 
@@ -234,13 +273,24 @@
             <h2><span id="incoming-name"></span> is calling</h2>
             <p id="incoming-meta" class="muted"></p>
             <div class="ring-actions">
-              <button id="accept-call-btn" type="button" class="btn-primary btn-pill">Accept</button>
-              <button id="decline-call-btn" type="button" class="btn-danger btn-pill">Decline</button>
+              <button id="accept-call-btn" type="button" class="btn-primary btn-pill">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
+                </svg>
+                <span>Accept</span>
+              </button>
+              <button id="decline-call-btn" type="button" class="btn-danger btn-pill">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/>
+                  <line x1="23" y1="1" x2="1" y2="23"/>
+                </svg>
+                <span>Decline</span>
+              </button>
             </div>
           </div>
         </div>
 
-        <!-- Active Call / Solo -->
+        <!-- Active Call / Practice -->
         <div id="stage-call" class="call-view" hidden>
           <header class="call-topbar">
             <div class="call-topbar-main">
@@ -254,10 +304,42 @@
               <span id="call-timer" class="timer-pill" hidden>00:00</span>
             </div>
             <div class="call-controls">
-              <button id="call-lang-btn" type="button" class="btn-secondary btn-sm" title="Show or hide language controls">Languages</button>
-              <button id="clear-btn" type="button" class="btn-ghost btn-sm">Clear</button>
-              <button id="mute-btn" type="button" class="btn-secondary btn-sm" title="Shortcut: M">Mute</button>
-              <button id="end-call-btn" type="button" class="btn-danger btn-sm">End call</button>
+              <button id="call-lang-btn" type="button" class="btn-secondary btn-sm" title="Show or hide language controls">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="10"/>
+                  <line x1="2" y1="12" x2="22" y2="12"/>
+                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+                </svg>
+                <span>Languages</span>
+              </button>
+              <button id="clear-btn" type="button" class="btn-ghost btn-sm" title="Clear transcript">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="3 6 5 6 21 6"/>
+                  <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+                </svg>
+                <span>Clear</span>
+              </button>
+              <button id="mute-btn" type="button" class="btn-secondary btn-sm" title="Shortcut: M">
+                <svg id="mute-icon-on" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                </svg>
+                <svg id="mute-icon-off" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none">
+                  <line x1="2" y1="2" x2="22" y2="22"/>
+                  <path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/>
+                  <path d="M5 10v2a7 7 0 0 0 12 5"/>
+                  <path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/>
+                  <path d="M9 9v3a3 3 0 0 0 5.12 2.12"/>
+                </svg>
+                <span id="mute-label">Mute</span>
+              </button>
+              <button id="end-call-btn" type="button" class="btn-danger btn-sm">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/>
+                  <line x1="23" y1="1" x2="1" y2="23"/>
+                </svg>
+                <span id="end-call-label">End call</span>
+              </button>
             </div>
           </header>
 
@@ -278,25 +360,38 @@
                 <select id="call-listen-lang"></select>
               </div>
             </div>
-            <label class="check-row">
-              <input id="call-cleanup-toggle" type="checkbox" checked>
-              <span>Smart cleanup (remove fillers &amp; background noise)</span>
+            <label class="switch-row">
+              <span class="switch-label">Smart speech cleanup (fillers &amp; background noise)</span>
+              <span class="switch">
+                <input id="call-cleanup-toggle" type="checkbox" checked>
+                <span class="switch-track"></span>
+              </span>
             </label>
           </div>
 
-          <div id="turn-status-bar" class="turn-status-bar">Ready. Speak any time.</div>
+          <div id="turn-status-bar" class="turn-status-bar">
+            <span class="turn-dot"></span>
+            <span id="turn-status-text">Ready. Speak any time.</span>
+          </div>
 
           <div id="transcript-log" class="chat-feed"></div>
 
           <footer class="audio-footer">
             <div class="meter-group">
               <span class="foot-label">Mic</span>
+              <div id="mic-wave" class="voice-wave" aria-hidden="true">
+                <span></span><span></span><span></span><span></span><span></span><span></span>
+                <span></span><span></span><span></span><span></span><span></span><span></span>
+              </div>
               <div class="meter-track">
                 <div id="mic-meter" class="meter-fill"></div>
               </div>
             </div>
             <div class="vol-group">
-              <span class="foot-label">Volume</span>
+              <span class="foot-label">Audio</span>
+              <div id="speaker-wave" class="voice-wave speaker" aria-hidden="true">
+                <span></span><span></span><span></span><span></span><span></span><span></span>
+              </div>
               <input id="volume-slider" type="range" min="0" max="100" value="100" class="slider">
               <span id="volume-value" class="foot-val">100%</span>
             </div>
