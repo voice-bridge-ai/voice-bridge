@@ -218,11 +218,18 @@ class TestIdentityAndSecureIDs(unittest.TestCase):
             prof = client.get("/api/profile", headers=headers).json()["user"]
             self.assertEqual(prof["voice_name"], "Puck")
 
-        # Voice normalization + Edge TTS male/female resolution
+        # Voice normalization + Edge TTS male/female resolution across all supported languages
         self.assertEqual(resolve_edge_tts_voice("en", "Puck"), "en-US-AndrewNeural")
         self.assertEqual(resolve_edge_tts_voice("en", "Kore"), "en-US-JennyNeural")
+        self.assertEqual(resolve_edge_tts_voice("bn", "Puck"), "bn-BD-PradeepNeural")
+        self.assertEqual(resolve_edge_tts_voice("fa", "Charon"), "fa-IR-FaridNeural")
+        from app.free_translator import _dg_language
+        from app.languages import SUPPORTED_LANGUAGES
+        for lang in SUPPORTED_LANGUAGES:
+            self.assertTrue(bool(resolve_edge_tts_voice(lang["code"], "Puck")))
+        self.assertEqual(_dg_language("ur"), "ur")
 
-        # TranslatorSession binds voice and forces reconnect on voice change
+        # TranslatorSession binds source, target, and voice and forces reconnect on changes
         async def noop(*_):
             pass
 
@@ -234,9 +241,12 @@ class TestIdentityAndSecureIDs(unittest.TestCase):
             on_interrupted=noop,
             on_error=noop,
             voice_name="Charon",
+            source_language_code="ur",
         )
-        self.assertTrue(ts.update_config(target="en", voice="Charon"))
+        self.assertTrue(ts.update_config(target="en", source="ur", voice="Charon"))
+        self.assertFalse(ts.update_config(target="en", source="hi", voice="Charon"))
         self.assertFalse(ts.update_config(target="en", voice="Aoede"))
+        self.assertIn("Urdu (not Hindi)", ts._build_system_instruction())
 
         # Sound preview endpoint serves audio bytes and rejects unauthenticated requests
         self.assertEqual(client.get("/api/voice-preview?voice=Puck").status_code, 401)

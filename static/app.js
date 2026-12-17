@@ -153,8 +153,12 @@ let micTestCtx = null;
 let micTestRaf = 0;
 let micWatchdogTimer = 0;
 let micFramesSeen = 0;
+let micAutoRetried = false;
+let captureWorkletCtx = null;
+let captureWorkletPromise = null;
 let wsPingTimer = 0;
 let lastPongAt = 0;
+let pendingPingAt = 0;
 let peerReconnecting = false;
 let callSocketReconnecting = false;
 let resumeCheckTimer = 0;
@@ -1194,6 +1198,8 @@ async function restartMicStream() {
     workletNode = null;
   }
   if (captureCtx) {
+    captureWorkletCtx = null;
+    captureWorkletPromise = null;
     try { await captureCtx.close(); } catch (_) {}
     captureCtx = null;
   }
@@ -1218,6 +1224,8 @@ async function reacquireMic(reason) {
       workletNode = null;
     }
     if (captureCtx) {
+      captureWorkletCtx = null;
+      captureWorkletPromise = null;
       try { await captureCtx.close(); } catch (_) {}
       captureCtx = null;
     }
@@ -1233,8 +1241,52 @@ async function reacquireMic(reason) {
   }
 }
 
+function ensureCaptureWorklet(ctx) {
+  if (!ctx || ctx.state === "closed") return Promise.reject(new Error("AudioContext closed"));
+  if (captureWorkletCtx === ctx && captureWorkletPromise) {
+    return captureWorkletPromise;
+  }
+  captureWorkletCtx = ctx;
+  captureWorkletPromise = ctx.audioWorklet.addModule("/static/pcm-processor.js").catch((err) => {
+    if (captureWorkletCtx === ctx) {
+      captureWorkletCtx = null;
+      captureWorkletPromise = null;
+    }
+    throw err;
+  });
+  return captureWorkletPromise;
+}
+
+function ensureCaptureCtx() {
+  if (!captureCtx || captureCtx.state === "closed") {
+    captureCtx = new AudioContext({ latencyHint: "interactive" });
+    captureCtx.onstatechange = () => {
+      if (captureCtx && (captureCtx.state === "suspended" || captureCtx.state === "interrupted") && (activeCallId || inSolo)) {
+        captureCtx.resume().catch(() => {});
+      }
+    };
+  }
+  if (captureCtx.state === "suspended" || captureCtx.state === "interrupted") {
+    try {
+      captureCtx.resume().catch(() => {});
+      const silentBuf = captureCtx.createBuffer(1, 1, captureCtx.sampleRate || 48000);
+      const src = captureCtx.createBufferSource();
+      src.buffer = silentBuf;
+      src.connect(captureCtx.destination);
+      src.start(0);
+    } catch (_) {}
+  }
+  ensureCaptureWorklet(captureCtx).catch(() => {});
+  return captureCtx;
+}
+
 async function startMicCaptureOnly() {
-  mediaStream = await openMicStream(selectedMicId);
+  const ctx = ensureCaptureCtx();
+  const [stream] = await Promise.all([
+    openMicStream(selectedMicId),
+    ensureCaptureWorklet(ctx),
+  ]);
+  mediaStream = stream;
   const track = mediaStream.getAudioTracks()[0];
   if (track) {
     track.onended = () => {
@@ -1243,19 +1295,16 @@ async function startMicCaptureOnly() {
       }
     };
   }
-  captureCtx = new AudioContext({ latencyHint: "interactive" });
-  captureCtx.onstatechange = () => {
-    if (captureCtx && (captureCtx.state === "suspended" || captureCtx.state === "interrupted") && (activeCallId || inSolo)) {
-      captureCtx.resume().catch(() => {});
-    }
-  };
-  if (captureCtx.state === "suspended") {
-    await captureCtx.resume();
+  if (ctx.state === "suspended" || ctx.state === "interrupted") {
+    // Bound resume wait so non-gesture callers never stall before connecting AudioWorklet.
+    await Promise.race([
+      ctx.resume().catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, 250)),
+    ]);
   }
-  const micSource = captureCtx.createMediaStreamSource(mediaStream);
-  await captureCtx.audioWorklet.addModule("/static/pcm-processor.js");
+  const micSource = ctx.createMediaStreamSource(mediaStream);
 
-  workletNode = new AudioWorkletNode(captureCtx, "pcm-capture-processor", {
+  workletNode = new AudioWorkletNode(ctx, "pcm-capture-processor", {
     processorOptions: { targetSampleRate: 16000 },
   });
 
@@ -1280,11 +1329,16 @@ async function startMicCaptureOnly() {
   micSource.connect(workletNode);
   micWatchdogTimer = setTimeout(async () => {
     if (!captureCtx || isMuted) return;
-    if (captureCtx.state === "suspended") {
-      try { await captureCtx.resume(); } catch (_) {}
+    if (captureCtx.state === "suspended" || captureCtx.state === "interrupted") {
+      try { await Promise.race([captureCtx.resume(), new Promise((r) => setTimeout(r, 250))]); } catch (_) {}
     }
     if (micFramesSeen === 0) {
-      showError("No microphone signal received. Check mic permission or switch device in Languages.");
+      if (!micAutoRetried && (activeCallId || inSolo)) {
+        micAutoRetried = true;
+        reacquireMic();
+      } else {
+        showError("No microphone signal received. Check mic permission or switch device in Languages.");
+      }
     }
   }, 1800);
 }
@@ -1322,11 +1376,13 @@ function ensurePlaybackCtx() {
 async function startMicCapture() {
   stopMicTest();
   stopVoicePreview();
-  if (captureCtx) return;
+  if (workletNode && mediaStream) return;
 
+  micAutoRetried = false;
   ensurePlaybackCtx();
+  ensureCaptureCtx();
   if (playbackCtx && playbackCtx.state === "suspended") {
-    try { await playbackCtx.resume(); } catch (_) {}
+    try { await Promise.race([playbackCtx.resume(), new Promise((r) => setTimeout(r, 150))]); } catch (_) {}
   }
   if (playbackCtx) {
     nextPlayTime = playbackCtx.currentTime;
@@ -1350,6 +1406,8 @@ function stopMicCapture() {
     workletNode = null;
   }
   if (captureCtx) {
+    captureWorkletCtx = null;
+    captureWorkletPromise = null;
     captureCtx.close();
     captureCtx = null;
   }
@@ -1468,6 +1526,7 @@ function renderContacts(contacts) {
       callBtn.onclick = () => {
         clearError();
         ensurePlaybackCtx();
+        ensureCaptureCtx();
         ws.send(JSON.stringify({ type: "call", target: c.username }));
       };
       row.appendChild(callBtn);
@@ -1710,6 +1769,7 @@ function renderCallHistory(calls) {
     callBtn.onclick = () => {
       clearError();
       ensurePlaybackCtx();
+      ensureCaptureCtx();
       ws.send(JSON.stringify({ type: "call", target: other }));
     };
 
@@ -1759,25 +1819,51 @@ function releaseWakeLock() {
 function stopWsHeartbeat() {
   clearInterval(wsPingTimer);
   wsPingTimer = 0;
+  pendingPingAt = 0;
 }
 
 function startWsHeartbeat(socket) {
   stopWsHeartbeat();
   lastPongAt = Date.now();
+  pendingPingAt = 0;
   wsPingTimer = setInterval(() => {
     if (ws !== socket || socket.readyState !== WebSocket.OPEN) {
       stopWsHeartbeat();
       return;
     }
-    if (Date.now() - lastPongAt > 35000) {
+    const now = Date.now();
+    // Only close after a ping actually went unacknowledged (avoid closing on throttled mobile wakeups).
+    if (pendingPingAt > 0 && now - pendingPingAt > 25000 && now - lastPongAt > 25000) {
       try { socket.close(); } catch (_) {}
       return;
     }
     try {
-      socket.send(JSON.stringify({ type: "ping", ts: Date.now() }));
+      if (!pendingPingAt) pendingPingAt = now;
+      socket.send(JSON.stringify({ type: "ping", ts: now }));
     } catch (_) {}
   }, 15000);
 }
+
+function unlockCallAudioOnInteraction() {
+  if (!activeCallId && !inSolo) return;
+  if (captureCtx && (captureCtx.state === "suspended" || captureCtx.state === "interrupted")) {
+    captureCtx.resume().catch(() => {});
+  }
+  if (playbackCtx && (playbackCtx.state === "suspended" || playbackCtx.state === "interrupted")) {
+    playbackCtx.resume().catch(() => {});
+  }
+}
+
+document.addEventListener("pointerdown", unlockCallAudioOnInteraction, { passive: true });
+document.addEventListener("touchstart", unlockCallAudioOnInteraction, { passive: true });
+document.addEventListener("keydown", unlockCallAudioOnInteraction, { passive: true });
+
+window.addEventListener("online", () => {
+  if (currentUser && authToken && (!ws || ws.readyState === WebSocket.CLOSED)) {
+    reconnectAttempts = 0;
+    scheduleReconnect();
+  }
+});
 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden || (!activeCallId && !inSolo)) return;
@@ -1841,6 +1927,8 @@ function connectUserSocket() {
   };
 
   socket.onmessage = async (event) => {
+    lastPongAt = Date.now();
+    pendingPingAt = 0;
     if (event.data instanceof ArrayBuffer) {
       playPcm24k(event.data);
       return;
@@ -1860,11 +1948,15 @@ function connectUserSocket() {
               showStage("idle");
               showError(t("err_call_lost"));
             }
-          }, 1500);
+          }, 5000);
+        }
+        break;
+      case "ping":
+        if (socket.readyState === WebSocket.OPEN) {
+          try { socket.send(JSON.stringify({ type: "pong", ts: msg.ts })); } catch (_) {}
         }
         break;
       case "pong":
-        lastPongAt = Date.now();
         break;
       case "auth_failed":
         setConnStatus("offline", "conn_offline");
@@ -2008,7 +2100,7 @@ function connectUserSocket() {
         showStage("call");
         requestWakeLock();
         refreshStatus();
-        if (!captureCtx) {
+        if (!workletNode) {
           try {
             await startMicCapture();
           } catch (err) {
@@ -2554,12 +2646,14 @@ sideTabRequests.addEventListener("click", () => setSideTab("requests"));
 soloStartBtn.addEventListener("click", () => {
   if (!ws || ws.readyState !== WebSocket.OPEN) return;
   ensurePlaybackCtx();
+  ensureCaptureCtx();
   ws.send(JSON.stringify({ type: "start_solo", target_lang: soloTargetSelect.value }));
 });
 
 drawerSoloBtn.addEventListener("click", () => {
   if (!ws || ws.readyState !== WebSocket.OPEN) return;
   ensurePlaybackCtx();
+  ensureCaptureCtx();
   settingsDrawer.hidden = true;
   ws.send(JSON.stringify({ type: "start_solo", target_lang: drawerSoloLang.value }));
 });
@@ -2573,6 +2667,7 @@ cancelCallBtn.addEventListener("click", () => {
 acceptCallBtn.addEventListener("click", () => {
   stopRingtone();
   ensurePlaybackCtx();
+  ensureCaptureCtx();
   if (ws && pendingCallId) {
     ws.send(JSON.stringify({ type: "accept_call", call_id: pendingCallId }));
   }

@@ -141,7 +141,15 @@ class ActiveCall:
 
 FLOOR_CONTROL = False  # Always full-duplex: never hold either speaker's mic automatically
 RING_TIMEOUT_SECONDS = float(os.getenv("RING_TIMEOUT_SECONDS", "35"))
-CALL_RECONNECT_GRACE_SECONDS = float(os.getenv("CALL_RECONNECT_GRACE_SECONDS", "15"))
+CALL_RECONNECT_GRACE_SECONDS = float(os.getenv("CALL_RECONNECT_GRACE_SECONDS", "45"))
+WS_SERVER_KEEPALIVE_SECONDS = float(os.getenv("WS_SERVER_KEEPALIVE_SECONDS", "20"))
+
+
+async def _run_db(fn, *args, **kwargs):
+    """Offloads network Postgres calls to a worker thread so WS audio never stalls."""
+    if db.is_postgres():
+        return await asyncio.to_thread(fn, *args, **kwargs)
+    return fn(*args, **kwargs)
 
 
 @dataclass
@@ -273,12 +281,14 @@ class CallCoordinator:
         sess = self.online.get(username)
         if not sess:
             return
+        incoming = await _run_db(db.get_incoming_requests, username)
+        outgoing = await _run_db(db.get_outgoing_requests, username)
         await self._send_json(
             sess.websocket,
             {
                 "type": "requests_update",
-                "incoming": db.get_incoming_requests(username),
-                "outgoing": db.get_outgoing_requests(username),
+                "incoming": incoming,
+                "outgoing": outgoing,
             },
         )
 
@@ -370,9 +380,10 @@ class CallCoordinator:
 
     async def broadcast_contacts(self) -> None:
         for uname, sess in list(self.online.items()):
+            payload = await _run_db(self.build_contacts_payload, uname)
             await self._send_json(
                 sess.websocket,
-                {"type": "contacts_update", "contacts": self.build_contacts_payload(uname)},
+                {"type": "contacts_update", "contacts": payload},
             )
 
     async def start_call(self, caller_name: str, target_name: str) -> None:
@@ -393,7 +404,7 @@ class CallCoordinator:
 
         callee = self.online.get(target_u)
         if not callee:
-            user_row = db.get_user(target_u)
+            user_row = await _run_db(db.get_user, target_u)
             msg = f"@{target_u} is offline." if user_row else f"User @{target_u} not found."
             await self._send_json(caller.websocket, {"type": "error", "message": msg})
             return
@@ -411,11 +422,11 @@ class CallCoordinator:
             return
 
         # Ensure both are in each other's contacts
-        db.add_contact(caller_name, target_u)
-        db.add_contact(target_u, caller_name)
+        await _run_db(db.add_contact, caller_name, target_u)
+        await _run_db(db.add_contact, target_u, caller_name)
 
         call_id = str(uuid.uuid4())[:8]
-        log_id = db.log_call(caller_name, target_u, "ringing")
+        log_id = await _run_db(db.log_call, caller_name, target_u, "ringing")
         pending = PendingCall(call_id=call_id, caller=caller_name, callee=target_u, log_id=log_id)
         self.pending_calls[call_id] = pending
         caller.pending_call_id = call_id
@@ -494,9 +505,6 @@ class CallCoordinator:
         if callee and callee.pending_call_id == call_id:
             callee.pending_call_id = None
 
-        final_status = "missed" if actor_name == pending.caller or reason in {"missed", "no_answer"} else "declined"
-        db.finish_call_log(pending.log_id, final_status)
-
         if reason == "no_answer":
             msg_for_caller = "No answer."
             msg_for_callee = "Missed call."
@@ -507,6 +515,9 @@ class CallCoordinator:
             await self._send_json(caller.websocket, {"type": "call_ended", "reason": msg_for_caller})
         if callee:
             await self._send_json(callee.websocket, {"type": "call_ended", "reason": msg_for_callee})
+
+        final_status = "missed" if actor_name == pending.caller or reason in {"missed", "no_answer"} else "declined"
+        await _run_db(db.finish_call_log, pending.log_id, final_status)
         await self.broadcast_contacts()
 
     async def end_call(self, actor_name: str, call_id: str, reason: str = "Call ended.") -> None:
@@ -517,7 +528,6 @@ class CallCoordinator:
         for u in (active.user_a, active.user_b):
             self._disconnected_in_call.pop(u, None)
             self._cancel_reconnect_timer(u)
-        db.finish_call_log(active.log_id, "completed")
 
         user_a = self.online.get(active.user_a)
         user_b = self.online.get(active.user_b)
@@ -528,6 +538,8 @@ class CallCoordinator:
                 sess.is_muted = False
                 await self._close_translator(sess)
                 await self._send_json(sess.websocket, {"type": "call_ended", "reason": reason})
+
+        await _run_db(db.finish_call_log, active.log_id, "completed")
         await self.broadcast_contacts()
 
     async def start_solo(self, username: str, target_lang: str) -> None:
@@ -579,12 +591,12 @@ class CallCoordinator:
                 other = self.online.get(other_name)
                 if other:
                     # sess speaks -> other hears (other.listen_lang); other speaks -> sess hears.
-                    if not self._live_update(sess, target=other.listen_lang, voice=sess.voice_name):
+                    if not self._live_update(sess, target=other.listen_lang, source=sess.speak_lang, voice=sess.voice_name):
                         await self._start_translator(sess, other, other.listen_lang, provider, api_key)
                     if not self._live_update(other, target=sess.listen_lang, source=other.speak_lang, voice=other.voice_name):
                         await self._start_translator(other, sess, sess.listen_lang, provider, api_key)
         elif sess.solo_target_lang:
-            if not self._live_update(sess, target=sess.solo_target_lang, voice=sess.voice_name):
+            if not self._live_update(sess, target=sess.solo_target_lang, source=sess.speak_lang, voice=sess.voice_name):
                 await self._start_translator(sess, sess, sess.solo_target_lang, provider, api_key)
 
         await self.broadcast_contacts()
@@ -753,7 +765,16 @@ class CallCoordinator:
                 username=speaker.username,
                 limiter=ai_limiter,
                 voice_name=speaker.voice_name,
+                source_language_code=speaker.speak_lang,
             )
+        logger.info(
+            "Starting %s translator for %s (speak=%s target=%s voice=%s)",
+            provider,
+            speaker.username,
+            speaker.speak_lang,
+            target_lang,
+            speaker.voice_name,
+        )
         translator_ref[0] = translator
         speaker.translator = translator
         translator.start()
@@ -1098,7 +1119,7 @@ async def _authenticate_socket(websocket: WebSocket) -> dict | None:
     if not isinstance(data, dict) or data.get("type") != "auth":
         return None
     username = auth.verify_token(str(data.get("token", "")))
-    return db.get_user(username) if username else None
+    return (await _run_db(db.get_user, username)) if username else None
 
 
 @app.websocket("/ws")
@@ -1121,6 +1142,15 @@ async def user_websocket(websocket: WebSocket) -> None:
     await websocket.send_text(json.dumps({"type": "auth_ok"}))
     await coordinator.connect_user(session)
 
+    async def _server_keepalive() -> None:
+        while True:
+            await asyncio.sleep(WS_SERVER_KEEPALIVE_SECONDS)
+            try:
+                await websocket.send_text(json.dumps({"type": "ping", "ts": int(time.time() * 1000)}))
+            except Exception:
+                return
+
+    keepalive_task = asyncio.create_task(_server_keepalive())
     try:
         while True:
             message = await websocket.receive()
@@ -1198,4 +1228,5 @@ async def user_websocket(websocket: WebSocket) -> None:
     except WebSocketDisconnect:
         pass
     finally:
+        keepalive_task.cancel()
         await coordinator.disconnect_user(session)

@@ -14,7 +14,7 @@ from google.genai import types
 
 from app import events as ev
 from app.ai_limits import AILimiter, ai_limiter, parse_retry_after
-from app.languages import DEFAULT_VOICE, normalize_voice_name
+from app.languages import DEFAULT_VOICE, LANGUAGE_NAMES, normalize_voice_name
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ def _pcm_rms(data: bytes) -> float:
     samples = np.frombuffer(usable, dtype=np.int16).astype(np.float32)
     return float(np.sqrt(np.mean(samples * samples)))
 
-KEEPALIVE_SECONDS = float(os.getenv("GEMINI_KEEPALIVE_SECONDS", "20"))   # silent frame cadence while nothing is sent
+KEEPALIVE_SECONDS = float(os.getenv("GEMINI_KEEPALIVE_SECONDS", "15"))   # silent frame cadence while nothing is sent (must stay well below 120s)
 MAX_QUEUE_CHUNKS = int(os.getenv("GEMINI_MAX_QUEUE_CHUNKS", "160"))      # ~8s of 50 ms chunks; older audio is stale
 MAX_RECONNECTS = int(os.getenv("GEMINI_MAX_RECONNECTS", "6"))            # consecutive short-lived sessions before giving up
 RECONNECT_BASE_DELAY = float(os.getenv("GEMINI_RECONNECT_BASE_DELAY", "0.4"))
@@ -73,10 +73,12 @@ class TranslationSession:
         voice_name: str = DEFAULT_VOICE,
         on_status: Callable[[str, str], Awaitable[None]] | None = None,
         on_fatal: Callable[[str], Awaitable[bool]] | None = None,
+        source_language_code: str = "auto",
         **_ignored,
     ) -> None:
         self.api_key = api_key
         self.target_language_code = target_language_code
+        self.source_language_code = (source_language_code or "auto").strip() or "auto"
         self.voice_name = normalize_voice_name(voice_name)
         self.username = username
         self._limiter = limiter or ai_limiter
@@ -94,6 +96,7 @@ class TranslationSession:
         self._gate_until = 0.0
         self._streamed_bytes = 0
         self._reconnect_requested = False
+        self._resumption_handle: str | None = None
 
         # Current phrase being tracked for the UI.
         self._utt: int | None = None
@@ -138,12 +141,33 @@ class TranslationSession:
         cleanup: bool | None = None,
         voice: str | None = None,
     ) -> bool:
-        """Gemini binds the target language and voice at connect time: a change needs a restart."""
+        """Gemini binds source/target language and voice at connect time: a change needs a restart."""
         if target is not None and target != self.target_language_code:
+            return False
+        if source is not None and ((source or "auto").strip() or "auto") != self.source_language_code:
             return False
         if voice is not None and normalize_voice_name(voice) != self.voice_name:
             return False
         return True
+
+    def _build_system_instruction(self) -> str:
+        tgt_name = LANGUAGE_NAMES.get(self.target_language_code, self.target_language_code)
+        parts: list[str] = []
+        if self.source_language_code and self.source_language_code != "auto":
+            src_name = LANGUAGE_NAMES.get(self.source_language_code, self.source_language_code)
+            if self.source_language_code == "ur":
+                parts.append(
+                    f"The speaker is speaking Urdu (not Hindi). Transcribe the input audio as Urdu and translate naturally into {tgt_name}."
+                )
+            else:
+                parts.append(
+                    f"The speaker is speaking {src_name}. Understand accurately and translate naturally into {tgt_name}."
+                )
+        else:
+            parts.append(f"Translate the speaker's speech accurately and naturally into {tgt_name}.")
+        if self.target_language_code == "ur":
+            parts.append("Translate into natural conversational Pakistani Urdu.")
+        return " ".join(parts)
 
     async def close(self) -> None:
         if not self._running:
@@ -167,10 +191,21 @@ class TranslationSession:
             return
         self._stage = stage
         extra: dict = {}
+        if self.source_language_code and self.source_language_code != "auto":
+            extra["source_lang"] = self.source_language_code
+        waiting_roman = (
+            ROMAN_ORIGINAL
+            and not self._roman
+            and stage != ev.DONE
+            and os.getenv("GROQ_API_KEY", "").strip()
+            and self._limiter.circuit.is_available("groq_llm")
+            and _NON_LATIN.search(self._original)
+            and (time.monotonic() - self._turn_started) < 2.0
+        )
         if ROMAN_ORIGINAL and self._roman:
             shown = self._roman
-        elif ROMAN_ORIGINAL and os.getenv("GROQ_API_KEY", "").strip() and _NON_LATIN.search(self._original):
-            shown = ""   # wait for the Roman-letter version instead of flashing Hindi/Urdu script
+        elif waiting_roman:
+            shown = ""   # wait briefly for Roman letters instead of flashing raw script
         else:
             shown = self._original
         if shown:
@@ -324,6 +359,11 @@ class TranslationSession:
                         prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=self.voice_name)
                     )
                 )
+            in_cfg = (
+                types.AudioTranscriptionConfig(language_codes=[self.source_language_code])
+                if self.source_language_code and self.source_language_code != "auto"
+                else types.AudioTranscriptionConfig()
+            )
             config = types.LiveConnectConfig(
                 response_modalities=[types.Modality.AUDIO],
                 translation_config=types.TranslationConfig(
@@ -331,13 +371,27 @@ class TranslationSession:
                     echo_target_language=True,
                 ),
                 speech_config=speech_config,
-                input_audio_transcription=types.AudioTranscriptionConfig(),
+                system_instruction=self._build_system_instruction(),
+                input_audio_transcription=in_cfg,
                 output_audio_transcription=types.AudioTranscriptionConfig(),
+                realtime_input_config=types.RealtimeInputConfig(
+                    automatic_activity_detection=types.AutomaticActivityDetection(
+                        start_of_speech_sensitivity=types.StartSensitivity.START_SENSITIVITY_HIGH,
+                        end_of_speech_sensitivity=types.EndSensitivity.END_SENSITIVITY_HIGH,
+                        prefix_padding_ms=80,
+                        silence_duration_ms=350,
+                    )
+                ),
+                session_resumption=types.SessionResumptionConfig(handle=self._resumption_handle),
             )
 
             try:
                 async with client.aio.live.connect(model=MODEL_ID, config=config) as session:
                     await self._set_status("ready")
+                    # Prime the stream immediately so opening words aren't lost waiting for initial VAD warmup.
+                    await session.send_realtime_input(
+                        audio=types.Blob(data=SILENCE_CHUNK, mime_type="audio/pcm;rate=16000")
+                    )
                     sender = asyncio.create_task(self._send_loop(session))
                     receiver = asyncio.create_task(self._receive_loop(session))
                     idler = asyncio.create_task(self._idle_watch())
@@ -353,6 +407,8 @@ class TranslationSession:
                 raise
             except Exception as exc:
                 logger.exception("Gemini Live Translate session error")
+                if self._resumption_handle and (time.monotonic() - connected_at) < 3.0:
+                    self._resumption_handle = None
                 await self._end_turn(ev.DONE)
                 msg = str(exc)
                 low = msg.lower()
@@ -427,6 +483,9 @@ class TranslationSession:
                 got_any = True
                 if not self._running:
                     return
+                resum = getattr(response, "session_resumption_update", None)
+                if resum and getattr(resum, "resumable", False) and getattr(resum, "new_handle", None):
+                    self._resumption_handle = resum.new_handle
                 if getattr(response, "go_away", None):
                     logger.info("Gemini Live GoAway received; recycling session.")
                     self._reconnect_requested = True
