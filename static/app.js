@@ -233,8 +233,10 @@ function setConnStatus(state, label) {
 
 function setMuteUi(muted) {
   muteBtn.classList.toggle("is-muted", muted);
-  if (muteLabel) muteLabel.textContent = muted ? "Unmute" : "Mute";
-  else muteBtn.textContent = muted ? "Unmute" : "Mute";
+  if (muteLabel) muteLabel.textContent = muted ? "Muted" : "Mute";
+  else muteBtn.textContent = muted ? "Muted" : "Mute";
+  muteBtn.setAttribute("aria-label", muted ? "Unmute microphone" : "Mute microphone");
+  muteBtn.setAttribute("title", muted ? "Unmute microphone (M)" : "Mute microphone (M)");
   if (muteIconOn) muteIconOn.style.display = muted ? "none" : "block";
   if (muteIconOff) muteIconOff.style.display = muted ? "block" : "none";
   if (muted) animateWave(micWave, 0);
@@ -321,8 +323,8 @@ function showChatEmpty() {
         <line x1="12" y1="19" x2="12" y2="22"/>
       </svg>
     </div>
-    <div class="chat-empty-title">${inSolo ? "Speak to test live translation" : "Live call connected"}</div>
-    <div class="chat-empty-sub">${inSolo ? "Say a short sentence in your language and listen back to the translated voice." : "Speak naturally. Live transcripts and translated speech will appear here."}</div>
+    <div class="chat-empty-title">${inSolo ? "Speak to test" : "Speak naturally"}</div>
+    <div class="chat-empty-sub">${inSolo ? "Translated audio plays back cleanly." : "Live voice and captions appear here."}</div>
   `;
   transcriptLog.appendChild(box);
 }
@@ -789,45 +791,47 @@ function refreshStatus() {
     else if (u.display === "playing") s[u.who].playing = true;
   }
 
-  let text = "Ready. Speak any time.";
+  let text = "Ready";
   let state = "idle";
   let who = "";
-  if (s.self.listening && s.remote.listening) {
-    text = "You're both speaking";
+  if (isMuted) {
+    text = "Mic muted";
+    state = "muted";
+  } else if (s.self.listening && s.remote.listening) {
+    text = "Both speaking";
     state = "listening";
     who = "both";
   } else if (s.self.listening) {
-    text = "You're speaking…";
+    text = "Speaking…";
     state = "listening";
     who = "self";
   } else if (s.remote.listening) {
-    text = `${peerName} is speaking…`;
+    text = `${peerName} speaking…`;
     state = "listening";
     who = "remote";
   } else if (s.remote.playing) {
-    text = `Hearing ${peerName} (translated)`;
+    text = `Hearing ${peerName}`;
     state = "playing";
     who = "remote";
   } else if (s.self.playing) {
-    text = `${peerName} is hearing your translation`;
+    text = `Playing to ${peerName}`;
     state = "playing";
     who = "self";
-  } else if (s.remote.working) {
-    text = `Translating ${peerName}…`;
+  } else if (s.remote.working || s.self.working) {
+    text = "Translating…";
     state = "working";
-    who = "remote";
-  } else if (s.self.working) {
-    text = "Translating what you said…";
-    state = "working";
-    who = "self";
+    who = s.remote.working ? "remote" : "self";
   }
 
   const held = isHeldByPeer();
-  if (held) text += " · your mic is on hold";
-  const micLabel = micMeter.parentElement.querySelector(".foot-label");
-  if (micLabel) micLabel.textContent = held ? "On hold" : "Mic";
-  micMeter.parentElement.classList.toggle("held", held);
-  if (held) {
+  if (held && !isMuted) text = `${text} (hold)`;
+  const meterGroup = micMeter.closest(".meter-group");
+  if (meterGroup) {
+    meterGroup.classList.toggle("held", held);
+    meterGroup.classList.toggle("muted-mic", isMuted);
+    meterGroup.classList.toggle("speaking", !isMuted && s.self.listening);
+  }
+  if (held || isMuted) {
     micMeter.style.width = "0%";
     animateWave(micWave, 0);
   }
@@ -839,7 +843,6 @@ function refreshStatus() {
     turnStatusBar.dataset.who = who;
   }
   callPeerAvatar.classList.toggle("speaking", s.remote.listening || s.remote.playing);
-  micMeter.parentElement.classList.toggle("speaking", s.self.listening);
 }
 
 function resetTurns() {
@@ -1603,6 +1606,7 @@ function resetCallUi() {
   pendingCallId = null;
   inSolo = false;
   callLangDrawer.hidden = true;
+  if (callLangBtn) callLangBtn.classList.remove("is-open");
 }
 
 function scheduleReconnect() {
@@ -1681,7 +1685,8 @@ function connectUserSocket() {
         inSolo = false;
         activeCallId = msg.call_id;
         peerName = `@${msg.peer.username}`;
-        callLangDrawer.hidden = false;
+        callLangDrawer.hidden = true;
+        if (callLangBtn) callLangBtn.classList.remove("is-open");
         callSpeakSelect.value = mySpeakSelect.value;
         callListenSelect.value = myListenSelect.value;
         if (callVoiceSelect && myVoiceSelect) callVoiceSelect.value = myVoiceSelect.value;
@@ -1689,7 +1694,7 @@ function connectUserSocket() {
         refreshMicDevices();
         callPeerAvatar.textContent = getInitials(msg.peer.username);
         callPeerName.textContent = peerName;
-        callPeerMeta.textContent = `Speaks ${formatLangName(msg.peer.speak_lang)}`;
+        callPeerMeta.textContent = `${formatLangName(mySpeakSelect.value)} → ${formatLangName(myListenSelect.value)}`;
         setEndCallText("End call");
         startCallTimer();
         showStage("call");
@@ -1724,7 +1729,8 @@ function connectUserSocket() {
         resetTurns();
         inSolo = true;
         peerName = "Translator";
-        callLangDrawer.hidden = false;
+        callLangDrawer.hidden = true;
+        if (callLangBtn) callLangBtn.classList.remove("is-open");
         callSpeakSelect.value = mySpeakSelect.value;
         callListenSelect.value = myListenSelect.value;
         if (callVoiceSelect && myVoiceSelect) callVoiceSelect.value = myVoiceSelect.value;
@@ -1732,7 +1738,7 @@ function connectUserSocket() {
         refreshMicDevices();
         callPeerAvatar.textContent = "VP";
         callPeerName.textContent = "Voice Practice";
-        callPeerMeta.textContent = `Translating to ${languageNames[msg.target_lang] || msg.target_lang}`;
+        callPeerMeta.textContent = `${formatLangName(mySpeakSelect.value)} → ${languageNames[msg.target_lang] || msg.target_lang}`;
         setEndCallText("Stop practice");
         stopCallTimer();
         showStage("call");
@@ -2313,6 +2319,7 @@ muteBtn.addEventListener("click", () => {
   if (isMuted) {
     micMeter.style.width = "0%";
   }
+  refreshStatus();
   if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify({ type: "mute_self", muted: isMuted }));
   }
@@ -2346,6 +2353,9 @@ function sendLangConfig(source = "sidebar") {
   }
   saveSession();
   updateIdleLangSummary();
+  if (activeCallId && callPeerMeta) {
+    callPeerMeta.textContent = `${formatLangName(mySpeakSelect.value)} → ${formatLangName(myListenSelect.value)}`;
+  }
 
   if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(
@@ -2399,6 +2409,7 @@ if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
 
 callLangBtn.addEventListener("click", () => {
   callLangDrawer.hidden = !callLangDrawer.hidden;
+  callLangBtn.classList.toggle("is-open", !callLangDrawer.hidden);
 });
 
 callSpeakSelect.addEventListener("change", () => {

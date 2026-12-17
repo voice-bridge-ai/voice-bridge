@@ -574,41 +574,43 @@
               <span id="call-timer" class="timer-pill" hidden>00:00</span>
             </div>
             <div class="call-controls">
-              <button id="call-lang-btn" type="button" class="btn-secondary btn-sm" title="Show or hide language controls">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <button id="call-lang-btn" type="button" class="btn-secondary call-icon-btn" title="Languages &amp; Audio" aria-label="Languages &amp; Audio">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <circle cx="12" cy="12" r="10"/>
                   <line x1="2" y1="12" x2="22" y2="12"/>
                   <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
                 </svg>
-                <span>Languages</span>
+                <span class="btn-expand-label">Languages</span>
               </button>
-              <button id="clear-btn" type="button" class="btn-ghost btn-sm" title="Clear transcript">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <button id="clear-btn" type="button" class="btn-secondary call-icon-btn" title="Clear chat" aria-label="Clear chat">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polyline points="3 6 5 6 21 6"/>
                   <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
                 </svg>
-                <span>Clear</span>
+                <span class="btn-expand-label">Clear</span>
               </button>
-              <button id="mute-btn" type="button" class="btn-secondary btn-sm" title="Shortcut: M">
-                <svg id="mute-icon-on" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <button id="mute-btn" type="button" class="btn-secondary call-icon-btn" title="Mute microphone (M)" aria-label="Mute microphone">
+                <svg id="mute-icon-on" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
                   <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                  <line x1="12" y1="19" x2="12" y2="22"/>
                 </svg>
-                <svg id="mute-icon-off" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none">
+                <svg id="mute-icon-off" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none" aria-hidden="true">
                   <line x1="2" y1="2" x2="22" y2="22"/>
                   <path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/>
                   <path d="M5 10v2a7 7 0 0 0 12 5"/>
                   <path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/>
                   <path d="M9 9v3a3 3 0 0 0 5.12 2.12"/>
+                  <line x1="12" y1="19" x2="12" y2="22"/>
                 </svg>
-                <span id="mute-label">Mute</span>
+                <span id="mute-label" class="btn-expand-label">Mute</span>
               </button>
-              <button id="end-call-btn" type="button" class="btn-danger btn-sm">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <button id="end-call-btn" type="button" class="btn-hangup call-icon-btn" title="End call" aria-label="End call">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/>
                   <line x1="23" y1="1" x2="1" y2="23"/>
                 </svg>
-                <span id="end-call-label">End call</span>
+                <span id="end-call-label" class="btn-expand-label">End call</span>
               </button>
             </div>
           </header>
@@ -654,14 +656,20 @@
 
           <div id="turn-status-bar" class="turn-status-bar">
             <span class="turn-dot"></span>
-            <span id="turn-status-text">Ready. Speak any time.</span>
+            <span id="turn-status-text">Ready</span>
           </div>
 
           <div id="transcript-log" class="chat-feed"></div>
 
           <footer class="audio-footer">
-            <div class="meter-group">
-              <span class="foot-label">Mic</span>
+            <div class="meter-group" title="Microphone input">
+              <span class="foot-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                  <line x1="12" y1="19" x2="12" y2="22"/>
+                </svg>
+              </span>
               <div id="mic-wave" class="voice-wave" aria-hidden="true">
                 <span></span><span></span><span></span><span></span><span></span><span></span>
                 <span></span><span></span><span></span><span></span><span></span><span></span>
@@ -670,12 +678,18 @@
                 <div id="mic-meter" class="meter-fill"></div>
               </div>
             </div>
-            <div class="vol-group">
-              <span class="foot-label">Audio</span>
+            <div class="vol-group" title="Speaker volume">
+              <span class="foot-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+                </svg>
+              </span>
               <div id="speaker-wave" class="voice-wave speaker" aria-hidden="true">
                 <span></span><span></span><span></span><span></span><span></span><span></span>
               </div>
-              <input id="volume-slider" type="range" min="0" max="100" value="100" class="slider">
+              <input id="volume-slider" type="range" min="0" max="100" value="100" class="slider" aria-label="Speaker volume">
               <span id="volume-value" class="foot-val">100%</span>
             </div>
           </footer>

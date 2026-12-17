@@ -138,7 +138,7 @@ class ActiveCall:
     log_id: int
 
 
-FLOOR_CONTROL = os.getenv("FLOOR_CONTROL", "1").strip() not in {"0", "false", "no", "off"}
+FLOOR_CONTROL = os.getenv("FLOOR_CONTROL", "0").strip().lower() in {"1", "true", "yes", "on"}
 FLOOR_TAIL_SECONDS = 0.35   # grace after the last translated audio finishes playing
 FLOOR_MAX_IDLE = 15.0       # safety: a floor with no activity this long is released
 

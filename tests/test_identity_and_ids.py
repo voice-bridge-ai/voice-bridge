@@ -245,3 +245,12 @@ class TestIdentityAndSecureIDs(unittest.TestCase):
             self.assertEqual(prev_res.status_code, 200)
             self.assertEqual(prev_res.headers["content-type"], "audio/wav")
             self.assertEqual(prev_res.content, b"RIFFdemoWAVE")
+
+        # Auto floor-hold must default to off so speakers aren't silently put on hold
+        from app.main import FLOOR_CONTROL, CallCoordinator, Floor, UserSession
+        self.assertFalse(FLOOR_CONTROL)
+        coord = CallCoordinator()
+        coord.floors["c1"] = Floor(holder="alice")
+        s_bob = UserSession("bob", "bob", None, "en", "en")
+        s_bob.active_call_id = "c1"
+        self.assertFalse(coord.is_held(s_bob))
