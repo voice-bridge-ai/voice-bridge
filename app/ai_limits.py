@@ -45,15 +45,15 @@ def parse_retry_after(header_value: str | None) -> float | None:
 
 @dataclass(frozen=True)
 class LimitConfig:
-    user_rpm: int = 18
-    user_rph: int = 250
-    user_rpd: int = 800
+    user_rpm: int = 90
+    user_rph: int = 600
+    user_rpd: int = 1200
     user_daily_audio_seconds: float = 3600.0
-    global_rpm: int = 50
-    global_rpd: int = 3000
+    global_rpm: int = 240
+    global_rpd: int = 5000
     max_concurrent_sessions: int = 20
     user_max_concurrent_sessions: int = 1
-    min_turn_interval_ms: int = 300
+    min_turn_interval_ms: int = 150
     provider_cooldown_seconds: float = 45.0
     ws_control_rpm: int = 60
     max_audio_bytes_per_sec: int = 64000
@@ -63,15 +63,15 @@ class LimitConfig:
     @classmethod
     def from_env(cls) -> "LimitConfig":
         return cls(
-            user_rpm=_env_int("AI_USER_RPM", 18),
-            user_rph=_env_int("AI_USER_RPH", 250),
-            user_rpd=_env_int("AI_USER_RPD", 800),
+            user_rpm=_env_int("AI_USER_RPM", 90),
+            user_rph=_env_int("AI_USER_RPH", 600),
+            user_rpd=_env_int("AI_USER_RPD", 1200),
             user_daily_audio_seconds=_env_float("AI_USER_DAILY_AUDIO_SECONDS", 3600.0),
-            global_rpm=_env_int("AI_GLOBAL_RPM", 50),
-            global_rpd=_env_int("AI_GLOBAL_RPD", 3000),
+            global_rpm=_env_int("AI_GLOBAL_RPM", 240),
+            global_rpd=_env_int("AI_GLOBAL_RPD", 5000),
             max_concurrent_sessions=_env_int("AI_MAX_CONCURRENT_SESSIONS", 20),
             user_max_concurrent_sessions=_env_int("AI_USER_MAX_CONCURRENT_SESSIONS", 1),
-            min_turn_interval_ms=_env_int("AI_MIN_TURN_INTERVAL_MS", 300),
+            min_turn_interval_ms=_env_int("AI_MIN_TURN_INTERVAL_MS", 150),
             provider_cooldown_seconds=_env_float("AI_PROVIDER_COOLDOWN_SECONDS", 45.0),
             ws_control_rpm=_env_int("AI_MAX_WS_CONTROL_RPM", 60),
             max_audio_bytes_per_sec=_env_int("AI_MAX_AUDIO_BYTES_PER_SEC", 64000),

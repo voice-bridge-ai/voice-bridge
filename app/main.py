@@ -679,6 +679,13 @@ class CallCoordinator:
             """One phrase-stage event, delivered to both sides from their own perspective."""
             if not await self._floor_filter(speaker, event):
                 return
+            if (
+                recipient is not speaker
+                and event.get("stage") == ev.LISTENING
+                and recipient.translator is not None
+                and hasattr(recipient.translator, "flush_turn")
+            ):
+                await recipient.translator.flush_turn(min_idle_seconds=0.45)
             payload = {"type": "turn", "name": speaker.display_name, **event}
             await self._send_json(speaker.websocket, {**payload, "who": "self"})
             if recipient is not speaker:

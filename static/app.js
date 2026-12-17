@@ -709,6 +709,14 @@ function createTurn(m) {
   const emptyPrompt = transcriptLog.querySelector(".chat-empty");
   if (emptyPrompt) emptyPrompt.remove();
 
+  // Finalize any older open turn from the other speaker so replies stay strictly chronological.
+  const nowMs = Date.now();
+  for (const prev of [...utts.values()]) {
+    if (prev.who !== m.who && nowMs - (prev.lastSeen || prev.startedAt) > 500) {
+      finishTurn(prev);
+    }
+  }
+
   const el = document.createElement("div");
   el.className = `bubble ${m.who === "self" ? "self" : "remote"}`;
 
@@ -733,7 +741,8 @@ function createTurn(m) {
     who: m.who,
     name: m.name || "Speaker",
     el, chip, main, sub, who_el,
-    startedAt: Date.now(),
+    startedAt: nowMs,
+    lastSeen: nowMs,
     display: m.stage,
     timer: null,
   };
@@ -770,12 +779,14 @@ function handleTurn(m) {
     // live words while still speaking; ignore late partials once the phrase moved on
     if (!u || (u.display !== "listening" && u.display !== "partial")) return;
     u.original = m.original;
+    u.lastSeen = Date.now();
     u.display = "listening";
     renderTurn(u);
     return;
   }
 
   if (!u) u = createTurn(m);
+  u.lastSeen = Date.now();
   if (m.original !== undefined) u.original = m.original;
   if (m.translated !== undefined) u.translated = m.translated;
   if (m.source_lang) u.source_lang = m.source_lang;
@@ -941,11 +952,11 @@ function playPcm24k(arrayBuffer) {
   source.connect(gainNode);
 
   const now = playbackCtx.currentTime;
-  if (nextPlayTime - now > 4.0) {
+  if (nextPlayTime - now > 1.8) {
     stopPlaybackQueue();
-    nextPlayTime = now + 0.05;
+    nextPlayTime = now + 0.03;
   } else if (nextPlayTime < now) {
-    nextPlayTime = now + 0.05; // small jitter buffer after an underrun
+    nextPlayTime = now + 0.03; // small jitter buffer after an underrun
   }
   source.start(nextPlayTime);
   nextPlayTime += audioBuffer.duration;
@@ -1278,28 +1289,48 @@ async function startMicCaptureOnly() {
   }, 1800);
 }
 
+function ensurePlaybackCtx() {
+  if (!playbackCtx || playbackCtx.state === "closed") {
+    playbackCtx = new AudioContext({ sampleRate: 24000, latencyHint: "interactive" });
+    playbackCtx.onstatechange = () => {
+      if (playbackCtx && (playbackCtx.state === "suspended" || playbackCtx.state === "interrupted") && (activeCallId || inSolo)) {
+        playbackCtx.resume().catch(() => {});
+      }
+    };
+    gainNode = playbackCtx.createGain();
+    gainNode.gain.value = Number(volumeSlider.value) / 100;
+    speakerAnalyser = playbackCtx.createAnalyser();
+    speakerAnalyser.fftSize = 64;
+    speakerFreqBuf = new Uint8Array(speakerAnalyser.frequencyBinCount);
+    gainNode.connect(speakerAnalyser);
+    speakerAnalyser.connect(playbackCtx.destination);
+    nextPlayTime = playbackCtx.currentTime;
+  }
+  if (playbackCtx.state === "suspended") {
+    try {
+      playbackCtx.resume().catch(() => {});
+      const silentBuf = playbackCtx.createBuffer(1, 1, 24000);
+      const src = playbackCtx.createBufferSource();
+      src.buffer = silentBuf;
+      src.connect(playbackCtx.destination);
+      src.start(0);
+    } catch (_) {}
+  }
+  return playbackCtx;
+}
+
 async function startMicCapture() {
   stopMicTest();
   stopVoicePreview();
   if (captureCtx) return;
 
-  playbackCtx = new AudioContext({ sampleRate: 24000, latencyHint: "interactive" });
-  playbackCtx.onstatechange = () => {
-    if (playbackCtx && (playbackCtx.state === "suspended" || playbackCtx.state === "interrupted") && (activeCallId || inSolo)) {
-      playbackCtx.resume().catch(() => {});
-    }
-  };
-  if (playbackCtx.state === "suspended") {
+  ensurePlaybackCtx();
+  if (playbackCtx && playbackCtx.state === "suspended") {
     try { await playbackCtx.resume(); } catch (_) {}
   }
-  gainNode = playbackCtx.createGain();
-  gainNode.gain.value = Number(volumeSlider.value) / 100;
-  speakerAnalyser = playbackCtx.createAnalyser();
-  speakerAnalyser.fftSize = 64;
-  speakerFreqBuf = new Uint8Array(speakerAnalyser.frequencyBinCount);
-  gainNode.connect(speakerAnalyser);
-  speakerAnalyser.connect(playbackCtx.destination);
-  nextPlayTime = playbackCtx.currentTime;
+  if (playbackCtx) {
+    nextPlayTime = playbackCtx.currentTime;
+  }
 
   try {
     await startMicCaptureOnly();
@@ -1436,6 +1467,7 @@ function renderContacts(contacts) {
       callBtn.disabled = Boolean(activeCallId || pendingCallId);
       callBtn.onclick = () => {
         clearError();
+        ensurePlaybackCtx();
         ws.send(JSON.stringify({ type: "call", target: c.username }));
       };
       row.appendChild(callBtn);
@@ -1677,6 +1709,7 @@ function renderCallHistory(calls) {
     callBtn.disabled = Boolean(activeCallId || pendingCallId);
     callBtn.onclick = () => {
       clearError();
+      ensurePlaybackCtx();
       ws.send(JSON.stringify({ type: "call", target: other }));
     };
 
@@ -2520,11 +2553,13 @@ sideTabRequests.addEventListener("click", () => setSideTab("requests"));
 
 soloStartBtn.addEventListener("click", () => {
   if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  ensurePlaybackCtx();
   ws.send(JSON.stringify({ type: "start_solo", target_lang: soloTargetSelect.value }));
 });
 
 drawerSoloBtn.addEventListener("click", () => {
   if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  ensurePlaybackCtx();
   settingsDrawer.hidden = true;
   ws.send(JSON.stringify({ type: "start_solo", target_lang: drawerSoloLang.value }));
 });
@@ -2537,6 +2572,7 @@ cancelCallBtn.addEventListener("click", () => {
 
 acceptCallBtn.addEventListener("click", () => {
   stopRingtone();
+  ensurePlaybackCtx();
   if (ws && pendingCallId) {
     ws.send(JSON.stringify({ type: "accept_call", call_id: pendingCallId }));
   }

@@ -3,10 +3,14 @@
 import asyncio
 import json
 import os
+import struct
+import time
 import unittest
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from unittest.mock import patch
 
+from app import events as ev
 from app import main as app_main
 from app import translator as app_translator
 from app.ai_limits import AILimiter, LimitConfig
@@ -56,6 +60,9 @@ class FakeTranslator:
         self.started = True
 
     async def send_audio(self, chunk: bytes) -> None:
+        pass
+
+    async def flush_turn(self, min_idle_seconds: float = 0.5) -> None:
         pass
 
     async def close(self) -> None:
@@ -160,6 +167,115 @@ class TranslatorResilienceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(connect_calls, 2)
         self.assertIn("reconnecting", statuses)
         self.assertEqual(len(fatals), 1)
+
+    async def test_gemini_silence_filtered_and_dialogue_splits_on_pause(self) -> None:
+        events: list[dict] = []
+        audio_out: list[bytes] = []
+
+        async def on_audio(chunk: bytes) -> None:
+            audio_out.append(chunk)
+
+        async def on_event(evt: dict) -> None:
+            events.append(evt)
+
+        async def noop(*_a, **_kw) -> None:
+            pass
+
+        limiter = AILimiter(
+            LimitConfig(
+                user_rpm=10,
+                user_rph=100,
+                user_rpd=1000,
+                global_rpm=100,
+                global_rpd=1000,
+                min_turn_interval_ms=0,
+            )
+        )
+        sess = TranslationSession(
+            api_key="test-key",
+            target_language_code="en",
+            on_audio=on_audio,
+            on_event=on_event,
+            on_interrupted=noop,
+            on_error=noop,
+            username="alice",
+            limiter=limiter,
+        )
+        sess._running = True
+
+        silent_12k = b"\x00" * 12000
+        voiced_12k = struct.pack("<6000h", *([600] * 6000))
+        clock = [1000.0]
+
+        def make_pkt(
+            *,
+            in_text: str | None = None,
+            out_text: str | None = None,
+            pcm: bytes | None = None,
+            turn_complete: bool = False,
+        ):
+            return SimpleNamespace(
+                go_away=None,
+                server_content=SimpleNamespace(
+                    input_transcription=SimpleNamespace(text=in_text) if in_text else None,
+                    output_transcription=SimpleNamespace(text=out_text) if out_text else None,
+                    model_turn=SimpleNamespace(
+                        parts=[SimpleNamespace(inline_data=SimpleNamespace(data=pcm))]
+                    )
+                    if pcm is not None
+                    else None,
+                    interrupted=False,
+                    turn_complete=turn_complete,
+                ),
+            )
+
+        class _ReceiveOnceSession:
+            def __init__(self) -> None:
+                self._calls = 0
+
+            async def receive(self):
+                self._calls += 1
+                if self._calls > 1:
+                    return
+                # Initial rms=0 idle packets before any speech must be ignored.
+                yield make_pkt(pcm=silent_12k)
+                clock[0] += 0.25
+                yield make_pkt(pcm=silent_12k)
+
+                # First dialogue turn
+                clock[0] += 0.25
+                yield make_pkt(in_text="Hello there.")
+                clock[0] += 0.05
+                yield make_pkt(pcm=voiced_12k, out_text="Hola.")
+                # Tiny post-word tail within 0.30s is kept; later rms=0 gap frames are dropped.
+                clock[0] += 0.20
+                yield make_pkt(pcm=silent_12k)
+
+                # Quiet pause >= TURN_IDLE_SECONDS with rms=0 packets arriving from Gemini
+                clock[0] += app_translator.TURN_IDLE_SECONDS + 0.35
+                yield make_pkt(pcm=silent_12k)
+
+                # Second dialogue turn after pause splits into a new bubble
+                yield make_pkt(in_text="How are you?")
+                clock[0] += 0.05
+                yield make_pkt(pcm=voiced_12k, out_text="Como estas?", turn_complete=True)
+
+        fake_time = SimpleNamespace(monotonic=lambda: clock[0])
+        with patch.object(app_translator, "time", fake_time):
+            await sess._receive_loop(_ReceiveOnceSession())
+
+        self.assertEqual(len(audio_out), 3)
+        self.assertEqual(audio_out[0], voiced_12k)
+        self.assertEqual(audio_out[1], silent_12k)
+        self.assertEqual(audio_out[2], voiced_12k)
+
+        done_events = [e for e in events if e["stage"] == ev.DONE]
+        self.assertEqual(len(done_events), 2)
+        self.assertNotEqual(done_events[0]["utt"], done_events[1]["utt"])
+        self.assertEqual(done_events[0].get("original"), "Hello there.")
+        self.assertEqual(done_events[0].get("translated"), "Hola.")
+        self.assertEqual(done_events[1].get("original"), "How are you?")
+        self.assertEqual(done_events[1].get("translated"), "Como estas?")
 
 
 class CallCoordinatorResilienceTests(unittest.IsolatedAsyncioTestCase):
@@ -372,6 +488,53 @@ class CallCoordinatorResilienceTests(unittest.IsolatedAsyncioTestCase):
                     for m in alice_ws.sent_json
                 )
             )
+
+    async def test_cross_speaker_listening_flushes_peer_open_turn(self) -> None:
+        alice, _ = self._make_session("alice")
+        bob, _ = self._make_session("bob")
+        alice_events: list[dict] = []
+        created: dict[str, FakeTranslator] = {}
+
+        async def on_alice_event(evt: dict) -> None:
+            alice_events.append(evt)
+
+        async def noop(*_a, **_kw) -> None:
+            pass
+
+        alice_sess = TranslationSession(
+            api_key="test-key",
+            target_language_code="ur",
+            on_audio=noop,
+            on_event=on_alice_event,
+            on_interrupted=noop,
+            on_error=noop,
+            username="alice",
+        )
+        alice_sess._running = True
+        alice_sess._utt = 9001
+        alice_sess._original = "First speaker sentence."
+        alice_sess._translated = "First speaker translation."
+        alice_sess._last_activity = time.monotonic() - 0.6
+
+        def make_gemini(**kwargs):
+            t = FakeTranslator(**kwargs)
+            created[kwargs["username"]] = t
+            return t
+
+        fresh_limiter = AILimiter(LimitConfig(max_concurrent_sessions=10, user_max_concurrent_sessions=5))
+        with (
+            patch.object(app_main, "ai_limiter", fresh_limiter),
+            patch.object(app_main, "TranslationSession", side_effect=make_gemini),
+        ):
+            await self.coord._start_translator(alice, bob, "ur", "gemini", "gem_key")
+            await self.coord._start_translator(bob, alice, "en", "gemini", "gem_key")
+            alice.translator = alice_sess
+
+            bob_on_event = created["bob"].kwargs["on_event"]
+            await bob_on_event({"utt": 9002, "stage": ev.LISTENING, "target_lang": "en"})
+
+        self.assertIsNone(alice_sess._utt)
+        self.assertTrue(any(e["utt"] == 9001 and e["stage"] == ev.DONE for e in alice_events))
 
 
 if __name__ == "__main__":

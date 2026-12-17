@@ -8,6 +8,7 @@ import time
 from typing import Awaitable, Callable
 
 import httpx
+import numpy as np
 from google import genai
 from google.genai import types
 
@@ -20,8 +21,23 @@ logger = logging.getLogger(__name__)
 MODEL_ID = os.getenv("GEMINI_TRANSLATE_MODEL", "gemini-4-live-translate").strip() or "gemini-4-live-translate"
 
 # Continuous translation rarely signals "turn complete", so we cut bubbles ourselves:
-TURN_IDLE_SECONDS = float(os.getenv("GEMINI_TURN_IDLE_SECONDS", "1.4"))   # quiet gap that ends a bubble
-TURN_MAX_CHARS = int(os.getenv("GEMINI_TURN_MAX_CHARS", "150"))            # force a new bubble in long run-ons
+TURN_IDLE_SECONDS = float(os.getenv("GEMINI_TURN_IDLE_SECONDS", "1.05"))  # quiet gap that ends a bubble
+TURN_MAX_CHARS = int(os.getenv("GEMINI_TURN_MAX_CHARS", "140"))            # force a new bubble in long run-ons
+MIN_OUTPUT_AUDIO_RMS = float(os.getenv("GEMINI_MIN_OUTPUT_RMS", "18"))     # Gemini continuously emits rms=0 filler PCM when idle
+_SENT_END_RE = re.compile(r"[.!?۔؟。！？]\s*$")
+
+
+def _pcm_rms(data: bytes) -> float:
+    """Computes int16 mono PCM RMS. Short synthetic frames (<64 B) pass if non-zero."""
+    if not data:
+        return 0.0
+    if len(data) < 64:
+        return 100.0 if any(data) else 0.0
+    usable = data[: (len(data) // 2) * 2]
+    if not usable:
+        return 0.0
+    samples = np.frombuffer(usable, dtype=np.int16).astype(np.float32)
+    return float(np.sqrt(np.mean(samples * samples)))
 
 KEEPALIVE_SECONDS = float(os.getenv("GEMINI_KEEPALIVE_SECONDS", "20"))   # silent frame cadence while nothing is sent
 MAX_QUEUE_CHUNKS = int(os.getenv("GEMINI_MAX_QUEUE_CHUNKS", "160"))      # ~8s of 50 ms chunks; older audio is stale
@@ -86,6 +102,8 @@ class TranslationSession:
         self._translated = ""
         self._turn_started = 0.0
         self._last_activity = time.monotonic()
+        self._last_input_at = 0.0
+        self._last_audible_at = 0.0
         self._roman = ""            # Roman-letter version of the current original (when available)
         self._roman_for = 0         # how many characters of self._original it covers
         self._roman_task: asyncio.Task[None] | None = None
@@ -204,6 +222,13 @@ class TranslationSession:
                 pass
         await self._emit(stage)
         self._utt = None
+
+    async def flush_turn(self, min_idle_seconds: float = 0.5) -> None:
+        """Closes an open bubble cleanly when the other speaker takes a turn."""
+        if self._utt is None:
+            return
+        if time.monotonic() - self._last_activity >= min_idle_seconds:
+            await self._end_turn(ev.DONE)
 
     # ---- Roman-letter ("Hinglish") display of the original --------------------------------
 
@@ -412,25 +437,44 @@ class TranslationSession:
                 if not content:
                     continue
                 last_content = content
-                self._last_activity = time.monotonic()
+                now = time.monotonic()
 
                 if content.input_transcription and content.input_transcription.text:
-                    if self._utt is not None and len(self._original) >= TURN_MAX_CHARS:
+                    in_text = content.input_transcription.text
+                    gap_after_sentence = (
+                        self._utt is not None
+                        and self._last_input_at > 0
+                        and (now - self._last_input_at) >= TURN_IDLE_SECONDS
+                        and bool(_SENT_END_RE.search(self._original.rstrip()))
+                    )
+                    if self._utt is not None and (len(self._original) >= TURN_MAX_CHARS or gap_after_sentence):
                         await self._end_turn(ev.DONE)
+                    self._last_activity = now
+                    self._last_input_at = now
                     if await self._begin_turn():
-                        self._original += content.input_transcription.text
+                        self._original += in_text
                         self._schedule_roman()
                         await self._emit(self._stage if self._stage == ev.PLAYING else ev.LISTENING)
 
                 if content.model_turn and content.model_turn.parts:
                     for part in content.model_turn.parts:
                         if part.inline_data and part.inline_data.data:
-                            if await self._begin_turn():
-                                if self._stage != ev.PLAYING:
-                                    await self._emit(ev.PLAYING)
-                                await self._on_audio(part.inline_data.data)
+                            chunk_data = part.inline_data.data
+                            audible = _pcm_rms(chunk_data) >= MIN_OUTPUT_AUDIO_RMS
+                            if audible:
+                                self._last_audible_at = now
+                                self._last_activity = now
+                                if await self._begin_turn():
+                                    if self._stage != ev.PLAYING:
+                                        await self._emit(ev.PLAYING)
+                                await self._on_audio(chunk_data)
+                            elif self._utt is not None and (now - self._last_audible_at) <= 0.30:
+                                # Keep at most one tiny post-word tail frame so speech doesn't clip hard;
+                                # ignore Gemini's continuous rms=0 idle stream so turns close and play cleanly.
+                                await self._on_audio(chunk_data)
 
                 if content.output_transcription and content.output_transcription.text:
+                    self._last_activity = now
                     if await self._begin_turn():
                         self._translated += content.output_transcription.text
                         await self._emit(self._stage if self._stage == ev.PLAYING else ev.TRANSLATING)
