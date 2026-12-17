@@ -4,7 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#00a884">
-  <title>VoiceBridge</title>
+  <meta name="description" content="Speak your language, they hear theirs live. Real-time cross-language voice calls across 39 languages in your browser.">
+  <title>VoiceBridge - Live Translated Voice Calls</title>
   <link rel="manifest" href="/static/manifest.json">
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -26,60 +27,311 @@
     </div>
   </div>
 
-  <!-- 1. AUTH VIEW -->
-  <main id="auth-view" class="auth-wrap" hidden>
-    <div class="auth-backdrop-strip"></div>
-    <section class="auth-card">
-      <div class="auth-brand">
-        <img src="/static/logo.svg" alt="VoiceBridge" class="auth-logo">
-        <h1 class="auth-title">VoiceBridge</h1>
-        <p class="auth-subtitle">Real-time speech translation across languages</p>
-      </div>
+  <!-- 1. PRODUCT LANDING + AUTH VIEW -->
+  <div id="auth-view" class="landing-page" hidden>
+    <header class="landing-nav">
+      <div class="landing-nav-inner">
+        <a href="#top" class="landing-brand">
+          <img src="/static/logo.svg" alt="VoiceBridge" class="landing-nav-logo">
+          <span class="landing-brand-name">VoiceBridge</span>
+          <span class="landing-beta-tag">Live</span>
+        </a>
 
-      <div class="seg-tabs">
-        <button id="auth-tab-login" type="button" class="seg-btn active">Sign in</button>
-        <button id="auth-tab-register" type="button" class="seg-btn">Create account</button>
-      </div>
+        <nav class="landing-links" aria-label="Product sections">
+          <a href="#how-it-works">How it works</a>
+          <a href="#features">Features</a>
+          <a href="#languages">Languages</a>
+        </nav>
 
-      <div class="field">
-        <label for="auth-username">Username</label>
-        <input id="auth-username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false">
-        <span id="auth-username-hint" class="field-hint" hidden>Unique handle (2-24 chars: letters, numbers, . _ -). Protected by a 7-day change cooldown.</span>
-      </div>
-
-      <div class="field">
-        <label for="auth-pin">Password</label>
-        <div class="password-wrap">
-          <input id="auth-pin" type="password" autocomplete="current-password">
-          <button id="toggle-pw-btn" type="button" class="pw-eye-btn" aria-label="Show password" title="Show password">
-            <svg id="eye-open-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/>
-              <circle cx="12" cy="12" r="3"/>
-            </svg>
-            <svg id="eye-closed-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display: none">
-              <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.77 21.77 0 0 1 5.06-5.94M9.9 4.24A10.94 10.94 0 0 1 12 4c7 0 11 7 11 7a21.8 21.8 0 0 1-3.17 4.49M1 1l22 22"/>
-            </svg>
-          </button>
+        <div class="landing-nav-actions">
+          <button id="nav-signin-btn" type="button" class="btn-ghost btn-sm">Sign in</button>
+          <button id="nav-getstarted-btn" type="button" class="btn-primary btn-sm">Get started</button>
         </div>
-        <div id="pw-strength-box" class="pw-strength" hidden>
-          <div class="pw-bars">
-            <span class="pw-bar"></span>
-            <span class="pw-bar"></span>
-            <span class="pw-bar"></span>
-            <span class="pw-bar"></span>
+      </div>
+    </header>
+
+    <main id="top" class="landing-main">
+      <!-- HERO + AUTH SPLIT -->
+      <section class="landing-hero">
+        <div class="hero-copy">
+          <div class="ready-pill hero-eyebrow">
+            <span class="conn-dot"></span>
+            <span>39 languages · Live browser voice calls</span>
           </div>
-          <span id="pw-strength-label" class="pw-label"></span>
+
+          <h1 class="hero-heading">
+            Speak your language.<br>
+            <span class="hero-accent">They hear theirs, live.</span>
+          </h1>
+
+          <p class="hero-lead">
+            Call anyone in your contacts just like a normal phone call. VoiceBridge listens as you speak, cleans up noise, translates your words in real time, and speaks back in your listener's language with synced captions.
+          </p>
+
+          <div class="hero-cta-row">
+            <button id="hero-start-btn" type="button" class="btn-primary">Create free account</button>
+            <a href="#how-it-works" class="btn-link-outline">See how a call works</a>
+          </div>
+
+          <ul class="hero-checks">
+            <li>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+              <span>Direct 1-to-1 voice calling</span>
+            </li>
+            <li>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+              <span>No downloads, runs in browser</span>
+            </li>
+            <li>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+              <span>Solo Voice Practice included</span>
+            </li>
+          </ul>
+
+          <!-- INTERACTIVE LIVE CALL PREVIEW -->
+          <div class="demo-stage" aria-label="Interactive call preview">
+            <div class="demo-tabs" role="tablist" aria-label="Sample language pairs">
+              <button type="button" class="demo-tab active" data-demo="ur-en" role="tab" aria-selected="true">Urdu to English</button>
+              <button type="button" class="demo-tab" data-demo="es-ja" role="tab" aria-selected="false">Spanish to Japanese</button>
+              <button type="button" class="demo-tab" data-demo="ar-fr" role="tab" aria-selected="false">Arabic to French</button>
+              <button type="button" class="demo-tab" data-demo="zh-de" role="tab" aria-selected="false">Mandarin to German</button>
+            </div>
+
+            <div class="demo-window">
+              <div class="demo-topbar">
+                <div class="demo-peer">
+                  <span id="demo-avatar" class="avatar demo-av">AR</span>
+                  <div class="demo-peer-meta">
+                    <span id="demo-peer-name" class="demo-peer-name">@ahmed</span>
+                    <span id="demo-lang-pair" class="demo-lang-pair">Speaking Urdu · Hearing English</span>
+                  </div>
+                </div>
+                <span class="demo-live-pill">
+                  <span class="conn-dot"></span>
+                  <span>Live · 00:18</span>
+                </span>
+              </div>
+
+              <div class="demo-chat">
+                <div class="demo-bubble self">
+                  <div class="demo-bubble-meta">
+                    <span id="demo-src-label">You spoke (Urdu)</span>
+                    <span class="demo-stage-tag">Translated</span>
+                  </div>
+                  <div id="demo-src-text" class="demo-bubble-main">Assalam-o-Alaikum, kya aap call par aawaaz saaf sun rahe hain?</div>
+                  <div id="demo-src-sub" class="demo-bubble-orig">Heard as: Hello, can you hear my voice clearly on the call?</div>
+                </div>
+
+                <div class="demo-bubble remote">
+                  <div class="demo-bubble-meta">
+                    <span id="demo-dst-label">@ahmed spoke (English)</span>
+                    <span class="demo-stage-tag playing">Voice playback</span>
+                  </div>
+                  <div id="demo-dst-text" class="demo-bubble-main">Yes, crystal clear! Ready to go over the project timeline whenever you are.</div>
+                  <div id="demo-dst-sub" class="demo-bubble-orig">Original: Yes, crystal clear! Ready to review the project timeline.</div>
+                </div>
+              </div>
+
+              <div class="demo-wave-bar">
+                <span class="demo-wave-caption">Synthesized speech</span>
+                <div class="voice-wave demo-eq" aria-hidden="true">
+                  <span></span><span></span><span></span><span></span><span></span><span></span>
+                  <span></span><span></span><span></span><span></span><span></span><span></span>
+                </div>
+                <span id="demo-latency" class="demo-wave-stat">Real-time audio</span>
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
 
-      <button id="auth-submit-btn" type="button" class="btn-primary btn-block">Sign in</button>
+        <!-- EMBEDDED SIGN IN / REGISTER CARD -->
+        <aside id="auth-box" class="auth-card-col">
+          <section class="auth-card">
+            <div class="auth-brand">
+              <img src="/static/logo.svg" alt="VoiceBridge" class="auth-logo">
+              <h2 class="auth-title">Start talking across languages</h2>
+              <p class="auth-subtitle">Sign in to your contacts or claim a unique @username in seconds.</p>
+            </div>
 
-      <div class="auth-footnote">
-        <span class="conn-dot"></span>
-        <span>Live bidirectional voice calls in 35+ languages</span>
+            <div class="seg-tabs">
+              <button id="auth-tab-login" type="button" class="seg-btn active">Sign in</button>
+              <button id="auth-tab-register" type="button" class="seg-btn">Create account</button>
+            </div>
+
+            <div class="field">
+              <label for="auth-username">Username</label>
+              <input id="auth-username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false">
+              <span id="auth-username-hint" class="field-hint" hidden>Unique handle (2-24 chars: letters, numbers, . _ -). Protected by a 7-day change cooldown.</span>
+            </div>
+
+            <div class="field">
+              <label for="auth-pin">Password</label>
+              <div class="password-wrap">
+                <input id="auth-pin" type="password" autocomplete="current-password">
+                <button id="toggle-pw-btn" type="button" class="pw-eye-btn" aria-label="Show password" title="Show password">
+                  <svg id="eye-open-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/>
+                    <circle cx="12" cy="12" r="3"/>
+                  </svg>
+                  <svg id="eye-closed-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display: none">
+                    <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.77 21.77 0 0 1 5.06-5.94M9.9 4.24A10.94 10.94 0 0 1 12 4c7 0 11 7 11 7a21.8 21.8 0 0 1-3.17 4.49M1 1l22 22"/>
+                  </svg>
+                </button>
+              </div>
+              <div id="pw-strength-box" class="pw-strength" hidden>
+                <div class="pw-bars">
+                  <span class="pw-bar"></span>
+                  <span class="pw-bar"></span>
+                  <span class="pw-bar"></span>
+                  <span class="pw-bar"></span>
+                </div>
+                <span id="pw-strength-label" class="pw-label"></span>
+              </div>
+            </div>
+
+            <button id="auth-submit-btn" type="button" class="btn-primary btn-block">Sign in</button>
+
+            <div class="auth-footnote">
+              <span class="conn-dot"></span>
+              <span>Free @username, private Secure ID, and Solo Practice</span>
+            </div>
+          </section>
+        </aside>
+      </section>
+
+      <!-- HOW IT WORKS -->
+      <section id="how-it-works" class="landing-section">
+        <div class="section-head">
+          <span class="section-eyebrow">How it works</span>
+          <h2 class="section-title">From hello to understood in three simple steps</h2>
+          <p class="section-sub">No awkward copy-pasting or switching apps. Each side speaks and listens in their own native language.</p>
+        </div>
+
+        <div class="steps-grid">
+          <article class="step-card">
+            <span class="step-num">01</span>
+            <h3>Create your handle and add contacts</h3>
+            <p>Claim a unique @username and receive a 16-character Secure ID to share privately. Accept incoming contact requests and see when friends come online.</p>
+          </article>
+
+          <article class="step-card">
+            <span class="step-num">02</span>
+            <h3>Choose what you speak and hear</h3>
+            <p>Set your speaking language (or Auto-detect) and the language you want to hear back. Swap or change either language anytime, even mid-call.</p>
+          </article>
+
+          <article class="step-card">
+            <span class="step-num">03</span>
+            <h3>Press Call and speak naturally</h3>
+            <p>Your voice is transcribed, cleaned of background noise and filler words, translated, and played aloud in natural speech alongside live captions.</p>
+          </article>
+        </div>
+      </section>
+
+      <!-- CORE FEATURES -->
+      <section id="features" class="landing-section">
+        <div class="section-head">
+          <span class="section-eyebrow">What is inside</span>
+          <h2 class="section-title">Built like a modern messenger, powered for live translation</h2>
+          <p class="section-sub">Designed for natural back-and-forth conversations between friends, families, travelers, and remote teammates.</p>
+        </div>
+
+        <div class="features-grid">
+          <article class="feature-card">
+            <div class="feature-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.11 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>
+              </svg>
+            </div>
+            <div>
+              <h3>Direct calling with live presence</h3>
+              <p>See online, in-call, or offline status in real time. Place calls with ringtone alerts, incoming accept/decline controls, and call history.</p>
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"/>
+                <line x1="2" y1="12" x2="22" y2="12"/>
+                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+              </svg>
+            </div>
+            <div>
+              <h3>Switch languages mid-conversation</h3>
+              <p>Open the in-call Languages drawer anytime to change what you speak or hear, or swap both directions in one click without hanging up.</p>
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/>
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                <line x1="12" y1="19" x2="12" y2="22"/>
+              </svg>
+            </div>
+            <div>
+              <h3>Voice Practice before you call</h3>
+              <p>Not ready to ring someone yet? Start a solo Voice Practice session to check your mic levels and hear how your speech translates aloud.</p>
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+              </svg>
+            </div>
+            <div>
+              <h3>Turn clarity and speech cleanup</h3>
+              <p>Live turn indicators show when you are speaking, when audio is translating, and when your partner hears you, plus optional filler and noise cleanup.</p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- SUPPORTED LANGUAGES -->
+      <section id="languages" class="landing-section">
+        <div class="langs-card">
+          <div class="langs-top">
+            <div>
+              <span class="section-eyebrow">Global coverage</span>
+              <h2 class="section-title">39 languages supported with natural voices</h2>
+              <p class="section-sub">Pair any two languages below in both directions, or let VoiceBridge detect your spoken language automatically.</p>
+            </div>
+            <button id="toggle-langs-btn" type="button" class="btn-secondary btn-sm">Show all 39 languages</button>
+          </div>
+
+          <div id="landing-langs-grid" class="langs-grid"></div>
+        </div>
+      </section>
+
+      <!-- CLOSING CTA -->
+      <section class="landing-section landing-cta-section">
+        <div class="cta-banner">
+          <div>
+            <h2>Ready to make your first translated call?</h2>
+            <p>Create your @username in under 15 seconds and try Voice Practice right inside your dashboard.</p>
+          </div>
+          <div class="cta-actions">
+            <button id="footer-start-btn" type="button" class="btn-primary">Create free account</button>
+            <button id="footer-signin-btn" type="button" class="btn-secondary">Sign in</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="landing-footer">
+      <div class="landing-footer-inner">
+        <div class="footer-brand">
+          <img src="/static/logo.svg" alt="" class="footer-logo">
+          <span>VoiceBridge · Live cross-language voice calls</span>
+        </div>
+        <span class="footer-host">call.nexa01.com</span>
       </div>
-    </section>
-  </main>
+    </footer>
+  </div>
 
   <!-- 2. WHATSAPP-STYLE WORKSPACE -->
   <div id="app-view" class="app-frame" hidden>

@@ -103,6 +103,95 @@ const connStatus = document.getElementById("conn-status");
 const connStatusText = document.getElementById("conn-status-text");
 const aiLimitsCard = document.getElementById("ai-limits-card");
 const aiLimitsBar = document.getElementById("ai-limits-bar");
+const authBox = document.getElementById("auth-box");
+const navSigninBtn = document.getElementById("nav-signin-btn");
+const navGetStartedBtn = document.getElementById("nav-getstarted-btn");
+const heroStartBtn = document.getElementById("hero-start-btn");
+const footerStartBtn = document.getElementById("footer-start-btn");
+const footerSigninBtn = document.getElementById("footer-signin-btn");
+const landingLangsGrid = document.getElementById("landing-langs-grid");
+const toggleLangsBtn = document.getElementById("toggle-langs-btn");
+const demoAvatar = document.getElementById("demo-avatar");
+const demoPeerName = document.getElementById("demo-peer-name");
+const demoLangPair = document.getElementById("demo-lang-pair");
+const demoSrcLabel = document.getElementById("demo-src-label");
+const demoSrcText = document.getElementById("demo-src-text");
+const demoSrcSub = document.getElementById("demo-src-sub");
+const demoDstLabel = document.getElementById("demo-dst-label");
+const demoDstText = document.getElementById("demo-dst-text");
+const demoDstSub = document.getElementById("demo-dst-sub");
+
+let landingLanguages = [];
+let showAllLandingLangs = false;
+
+const DEMO_PRESETS = {
+  "ur-en": {
+    avatar: "AR",
+    peer: "@ahmed",
+    pair: "Speaking Urdu · Hearing English",
+    srcLabel: "You spoke (Urdu)",
+    srcText: "Assalam-o-Alaikum, kya aap call par aawaaz saaf sun rahe hain?",
+    srcSub: "Heard as: Hello, can you hear my voice clearly on the call?",
+    dstLabel: "@ahmed spoke (English)",
+    dstText: "Yes, crystal clear! Ready to go over the project timeline whenever you are.",
+    dstSub: "Original: Yes, crystal clear! Ready to review the project timeline.",
+  },
+  "es-ja": {
+    avatar: "KT",
+    peer: "@kenji",
+    pair: "Speaking Spanish · Hearing Japanese",
+    srcLabel: "You spoke (Spanish)",
+    srcText: "Hola Kenji, puedes enviarme la direccion exacta antes de las cinco?",
+    srcSub: "Heard as: こんにちは健二さん、5時前に正確な住所を送ってもらえますか？",
+    dstLabel: "@kenji spoke (Japanese)",
+    dstText: "Claro, acabo de enviarte la ubicacion exacta y las indicaciones para llegar.",
+    dstSub: "Original: はい、今ちょうど正確な場所と行き方を送りました。",
+  },
+  "ar-fr": {
+    avatar: "CL",
+    peer: "@claire",
+    pair: "Speaking Arabic · Hearing French",
+    srcLabel: "You spoke (Arabic)",
+    srcText: "مرحبا كلير، هل وصلت طلبية المتجر اليوم في الموعد المحدد؟",
+    srcSub: "Heard as: Bonjour Claire, est-ce que la commande est bien arrivée aujourd'hui ?",
+    dstLabel: "@claire spoke (French)",
+    dstText: "نعم وصلت قبل الظهر بقليل، وكل القطع مطابقة تماما للقائمة.",
+    dstSub: "Original: Oui, elle est arrivée juste avant midi et tout est conforme.",
+  },
+  "zh-de": {
+    avatar: "LK",
+    peer: "@lukas",
+    pair: "Speaking Mandarin · Hearing German",
+    srcLabel: "You spoke (Chinese)",
+    srcText: "你好卢卡斯，我们把明天的设计评审改到上午十点可以吗？",
+    srcSub: "Heard as: Hallo Lukas, können wir das Design-Review morgen auf 10 Uhr legen?",
+    dstLabel: "@lukas spoke (German)",
+    dstText: "完全可以，我已经把明天上午十点的日历邀请发给你了。",
+    dstSub: "Original: Das passt perfekt, ich habe die Einladung für 10 Uhr verschickt.",
+  },
+};
+
+function renderLandingLanguages() {
+  if (!landingLangsGrid) return;
+  landingLangsGrid.innerHTML = "";
+  const autoChip = document.createElement("span");
+  autoChip.className = "lang-chip is-auto";
+  autoChip.textContent = "Auto-detect";
+  landingLangsGrid.appendChild(autoChip);
+
+  const visible = showAllLandingLangs ? landingLanguages : landingLanguages.slice(0, 14);
+  for (const lang of visible) {
+    const chip = document.createElement("span");
+    chip.className = "lang-chip";
+    chip.textContent = lang.name;
+    landingLangsGrid.appendChild(chip);
+  }
+  if (toggleLangsBtn) {
+    const total = landingLanguages.length;
+    toggleLangsBtn.hidden = total <= 14;
+    toggleLangsBtn.textContent = showAllLandingLangs ? "Show fewer" : `Show all ${total} languages`;
+  }
+}
 
 const MIC_BAR_WEIGHTS = [0.38, 0.56, 0.78, 0.96, 1.0, 0.82, 0.65, 0.92, 1.0, 0.74, 0.52, 0.36];
 const SPK_BAR_WEIGHTS = [0.45, 0.78, 1.0, 0.88, 0.64, 0.42];
@@ -316,6 +405,7 @@ function signOut(message) {
   appView.hidden = true;
   authView.hidden = false;
   document.body.classList.remove("in-call");
+  window.scrollTo(0, 0);
   if (message) showError(message);
 }
 
@@ -1459,7 +1549,8 @@ async function loadLanguages() {
     sel.appendChild(autoOpt);
   }
 
-  for (const lang of data.languages) {
+  landingLanguages = data.languages || [];
+  for (const lang of landingLanguages) {
     languageNames[lang.code] = lang.name;
     for (const sel of [...speakSelects, ...targetSelects]) {
       const opt = document.createElement("option");
@@ -1468,10 +1559,54 @@ async function loadLanguages() {
       sel.appendChild(opt);
     }
   }
+  renderLandingLanguages();
 
   soloTargetSelect.value = "zh";
   drawerSoloLang.value = "zh";
 }
+
+function jumpToAuth(mode) {
+  switchAuthTab(mode);
+  if (authBox) authBox.scrollIntoView({ behavior: "smooth", block: "center" });
+  setTimeout(() => authUsername.focus({ preventScroll: true }), 220);
+}
+
+[navSigninBtn, footerSigninBtn].forEach((btn) => {
+  if (btn) btn.addEventListener("click", () => jumpToAuth("login"));
+});
+
+[navGetStartedBtn, heroStartBtn, footerStartBtn].forEach((btn) => {
+  if (btn) btn.addEventListener("click", () => jumpToAuth("register"));
+});
+
+if (toggleLangsBtn) {
+  toggleLangsBtn.addEventListener("click", () => {
+    showAllLandingLangs = !showAllLandingLangs;
+    renderLandingLanguages();
+  });
+}
+
+document.querySelectorAll(".demo-tab").forEach((tab) => {
+  tab.addEventListener("click", () => {
+    const key = tab.dataset.demo;
+    const preset = DEMO_PRESETS[key];
+    if (!preset) return;
+    document.querySelectorAll(".demo-tab").forEach((el) => {
+      const on = el === tab;
+      el.classList.toggle("active", on);
+      el.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    if (demoAvatar) demoAvatar.textContent = preset.avatar;
+    if (demoPeerName) demoPeerName.textContent = preset.peer;
+    if (demoLangPair) demoLangPair.textContent = preset.pair;
+    if (demoSrcLabel) demoSrcLabel.textContent = preset.srcLabel;
+    if (demoSrcText) demoSrcText.textContent = preset.srcText;
+    if (demoSrcSub) demoSrcSub.textContent = preset.srcSub;
+    if (demoDstLabel) demoDstLabel.textContent = preset.dstLabel;
+    if (demoDstText) demoDstText.textContent = preset.dstText;
+    if (demoDstSub) demoDstSub.textContent = preset.dstSub;
+  });
+});
 
 authTabLogin.addEventListener("click", () => switchAuthTab("login"));
 authTabRegister.addEventListener("click", () => switchAuthTab("register"));
